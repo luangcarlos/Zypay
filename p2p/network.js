@@ -1,4 +1,4 @@
-import { primary, seeds, loopback } from './config.js';
+import { primary, installation, seeds, loopback } from './config.js';
 import { endpoint, trustedEndpoint, Bootstrap } from './bootstrap.js';
 import { Quality } from './quality.js';
 import { advertise, verifyCard, encryptSignal, decryptSignal } from './protocol.js';
@@ -170,7 +170,7 @@ export class Network {
     if (!url || this.boots.has(url) || !trustedEndpoint(url, this.bootstrap.manual)) return;
     if (this.boots.size >= 64 && ![primary, ...seeds, this.bootstrap.selected].includes(url)) return;
     // No XAMPP local, nomes de pasta com outra capitalização apontam para o mesmo arquivo.
-    if (loopback(location.hostname) && this.boots.has(primary) && url.toLowerCase() === primary.toLowerCase()) return;
+    if (loopback(location.hostname) && this.boots.has(installation) && url.toLowerCase() === installation.toLowerCase()) return;
     this.boots.add(url);
     this.save('bootstraps', url, { discovered: Date.now() });
     if (this.bootstrap.checked.has(url)) this.validated(url, source);

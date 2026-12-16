@@ -1,3 +1,4 @@
+import {retired} from '../p2p/config.js';
 import { backupMaterial,accountSnapshot,installSnapshot,AccountError,checks,normalize } from './accounts.js';
 import { accessStore } from '../integrations/store.js';
 import { signingContext,name as networkName } from '../p2p/store.js';
@@ -72,6 +73,7 @@ async function validate(data) {
   const {network:n,journal:j,services:s,account,theme}=data;
   check(['light','dark'].includes(theme) && peer(n.identity.id) && Array.isArray(n.nodes)&&Array.isArray(n.boots));
   check(n.local.logs.every(l=>typeof l==='string') && (!n.local.quality || n.local.quality.every(Array.isArray)));
+  if (retired(n.local.preferred)) delete n.local.preferred;
   check(!n.local.preferred || endpoint(n.local.preferred));
   for (const node of n.nodes) check(await verifyCard(node));
   check(!(s.woovi?.phase==='connected' && s.asaas?.phase==='connected'));

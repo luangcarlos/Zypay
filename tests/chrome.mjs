@@ -86,7 +86,7 @@ export async function browser() {
         if (exceptionDetails) throw Error(exceptionDetails.exception?.description || exceptionDetails.text);
         return result.value;
       }
-      await cmd('Page.addScriptToEvaluateOnNewDocument',{source:"{const localFetch=window.fetch;window.fetch=(url,opts)=>['zypay.loan','wordpress1797367664840.app.runonflux.io'].includes(new URL(url,location.href).hostname)?Promise.reject(TypeError('Servidor público isolado no teste')):localFetch(url,opts);}"});
+      await cmd('Page.addScriptToEvaluateOnNewDocument',{source:"{const localFetch=window.fetch;window.fetch=(url,opts)=>['app.zypay.com.br','zypay.loan','wordpress1797367664840.app.runonflux.io'].includes(new URL(url,location.href).hostname)?Promise.reject(TypeError('Servidor público isolado no teste')):localFetch(url,opts);}"});
       if (init) await cmd('Page.addScriptToEvaluateOnNewDocument', { source: init });
       await cmd('Page.navigate', { url });
       return {

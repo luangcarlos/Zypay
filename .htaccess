@@ -2,6 +2,7 @@
     DirectoryIndex index.php
 </IfModule>
 <IfModule mod_mime.c>
+    AddType application/javascript .mjs
     AddType application/manifest+json .webmanifest
 </IfModule>
 <IfModule mod_rewrite.c>

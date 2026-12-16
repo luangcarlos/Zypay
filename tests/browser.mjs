@@ -36,7 +36,7 @@ try {
   tabs.push(await chrome.tab(main.url));
   const [initial] = await waitFor(all => all[0].status === 'online', 'início automático');
   assert.equal(initial.registered, 0);
-  assert.equal(initial.bootstraps.length, 3);
+  assert.equal(initial.bootstraps.length, 2);
   tabs.push(await chrome.tab(main.url));
   await waitFor(complete, 'dupla WebRTC');
   tabs.push(await chrome.tab(main.url));
@@ -45,7 +45,7 @@ try {
   await panel(first);
   await delay(200);
   assert.deepEqual(await first.run("['p2pBoot','p2pRegistered','p2pConnected','p2pState'].map(id=>document.getElementById(id).textContent)"),
-    ['3', '2', '2', 'Bootstrap conectado']);
+    ['2', '2', '2', 'Bootstrap alternativo conectado']);
   assert.equal(await first.run("document.getElementById('p2pDot').classList.contains('online') && !document.getElementById('p2pSend').disabled"), true);
   await first.run("document.getElementById('p2pSend').click()");
   const token = (await first.state()).logs.findLast(l => l.includes('Teste iniciado')).split('ZYPAY-TEST-')[1];

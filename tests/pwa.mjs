@@ -8,17 +8,17 @@ try {
   await panel(t);
   await until(()=>t.run("!!navigator.serviceWorker.controller"),'controle do service worker',12000);
   const state=await t.state();
-  assert.equal(state.preferred,web.url+'p2p/bootstrap.php');
-  assert.deepEqual([...state.bootstraps].sort(),[state.preferred,'https://zypay.loan/p2p/bootstrap.php',
-    'https://wordpress1797367664840.app.runonflux.io/p2p/bootstrap.php'].sort());
-  assert.equal(await t.run("document.querySelectorAll('#asaasTrust input:not(:checked)').length"),3);
+  assert.equal(state.preferred,'https://app.zypay.com.br/p2p/bootstrap.php');
+  assert.deepEqual([...state.bootstraps].sort(),[state.preferred,web.url+'p2p/bootstrap.php'].sort());
+  await until(async()=> (await t.state()).host===web.url+'p2p/bootstrap.php','reserva da instalação');
+  assert.equal(await t.run("document.querySelectorAll('#asaasTrust input:not(:checked)').length"),2);
   const manifest=await t.cmd('Page.getAppManifest');
   assert.equal(manifest.url,web.url+'manifest.webmanifest');
   assert.equal(JSON.parse(manifest.data).display,'standalone');
   assert.deepEqual(manifest.errors,[]);
   const {installabilityErrors}=await t.cmd('Page.getInstallabilityErrors');
   assert.deepEqual(installabilityErrors.filter(e=>!['not-in-incognito','incognito','not-in-main-frame','in-incognito'].includes(e.errorId)),[]);
-  console.log('OK manifesto, ícones, service worker, preferência local e duas reservas, Chrome',installabilityErrors);
+  console.log('OK manifesto, ícones, service worker, preferência global e reserva local, Chrome',installabilityErrors);
   await until(()=>t.run("!document.getElementById('drawer')"),'menu fechado');
   await click(t,'#theme');
   assert.equal(await t.run(`document.querySelector('[data-action="installApp"]').nextElementSibling.textContent.trim()`),'Sobre o Zypay');

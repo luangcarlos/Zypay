@@ -12,7 +12,8 @@ try {
   await panel(t);
   const edit=value=>editBootstrap(t,value);
   await edit('http://invalid.example/bootstrap.php');
-  assert.equal((await t.state()).preferred,a.url+'p2p/bootstrap.php');
+  assert.equal((await t.state()).preferred,'https://app.zypay.com.br/p2p/bootstrap.php');
+  assert.equal(await t.run("import('./p2p/bootstrap.js').then(m=>['zypay.loan','wordpress1797367664840.app.runonflux.io'].every(h=>!m.endpoint('https://'+h+'/p2p/bootstrap.php')))"),true);
   await edit(pref);
   await wait(pref);
   console.log('OK validação e troca');

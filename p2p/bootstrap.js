@@ -1,4 +1,4 @@
-import { primary, loopback, seeds, trustedOrigins } from './config.js';
+import { primary, installation, retired, loopback, seeds, trustedOrigins } from './config.js';
 import { signedRequest } from './protocol.js';
 import { MIN_LINKS } from './topology.js';
 
@@ -6,7 +6,7 @@ export function endpoint(value) {
   if (typeof value !== 'string' || value.length > 512) return null;
   try {
     const u = new URL(value);
-    if (u.username || u.password || u.search || u.hash || u.href.includes('?') || u.href.includes('#')) return null;
+    if (retired(u.href) || u.username || u.password || u.search || u.hash || u.href.includes('?') || u.href.includes('#')) return null;
     if (u.pathname === '/') u.pathname = '/p2p/bootstrap.php';
     if (!/^\/(?:[\w.~-]+\/)*bootstrap\.php$/.test(u.pathname)) return null;
     if (u.origin !== location.origin && !loopback(u.hostname) &&
@@ -30,7 +30,7 @@ export function trustedEndpoint(value, manual = []) {
   if (value === primary || seeds.includes(value) || manual.includes(value)) return true;
   if (loopback(u.hostname)) {
     return u.hostname === location.hostname && u.protocol === location.protocol &&
-      u.pathname.toLowerCase() === new URL(primary).pathname.toLowerCase();
+      u.pathname.toLowerCase() === new URL(installation).pathname.toLowerCase();
   }
   return u.origin === location.origin || trustedOrigins.includes(u.origin);
 }
@@ -39,7 +39,7 @@ export class Bootstrap {
   constructor(node) {
     this.node = node;
     this.enabled = false;
-    this.manual = node.store.manual || [];
+    this.manual = (node.store.manual || []).filter(url=>endpoint(url)===url);
     this.preferred = endpoint(node.store.preferred) || primary;
     this.url = this.preferred;
     this.nextReturn = 0;
@@ -231,7 +231,7 @@ export class Bootstrap {
       n.log('Bootstrap indisponível (' + e.message + '). Os canais diretos continuam ativos.');
       const alternatives=n.quality.rank([...n.boots].filter(other => !this.tried.has(other)));
       const next = !this.tried.has(this.preferred) ? this.preferred :
-        alternatives.find(other=>this.manual.includes(other)||other===primary)||alternatives[0];
+        alternatives.find(other=>this.manual.includes(other)||other===installation || other===primary)||alternatives[0];
       const delay = next ? 300 : Math.min(30000, 1200 * 2 ** this.rounds++) + Math.random() * 500;
       if (!next) this.tried.clear();
       this.timer = setTimeout(() => this.select(next || this.preferred), delay);
