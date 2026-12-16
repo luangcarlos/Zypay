@@ -1,0 +1,290 @@
+import { primary, loopback, seeds, trustedOrigins } from './config.js';
+import { signedRequest } from './protocol.js';
+import { MIN_LINKS } from './topology.js';
+
+export function endpoint(value) {
+  if (typeof value !== 'string' || value.length > 512) return null;
+  try {
+    const u = new URL(value);
+    if (u.username || u.password || u.search || u.hash || u.href.includes('?') || u.href.includes('#')) return null;
+    if (u.pathname === '/') u.pathname = '/p2p/bootstrap.php';
+    if (!/^\/(?:[\w.~-]+\/)*bootstrap\.php$/.test(u.pathname)) return null;
+    if (u.origin !== location.origin && !loopback(u.hostname) &&
+        (!u.hostname.includes('.') || /(?:\.local|\.internal|\.localhost|\.)$/.test(u.hostname) ||
+         /^(0\.|10\.|127\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)/.test(u.hostname))) return null;
+    const local = loopback(u.hostname) && loopback(location.hostname);
+    if (loopback(u.hostname) && !local) return null;
+    if (u.protocol !== 'https:' && !(local && u.protocol === 'http:')) return null;
+    return u.href.length <= 512 ? u.href : null;
+  } catch { return null; }
+}
+
+const options = body => ({
+  method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
+  credentials: 'omit', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer'
+});
+
+export function trustedEndpoint(value, manual = []) {
+  if (endpoint(value) !== value || !value) return false;
+  const u = new URL(value);
+  if (value === primary || seeds.includes(value) || manual.includes(value)) return true;
+  if (loopback(u.hostname)) {
+    return u.hostname === location.hostname && u.protocol === location.protocol &&
+      u.pathname.toLowerCase() === new URL(primary).pathname.toLowerCase();
+  }
+  return u.origin === location.origin || trustedOrigins.includes(u.origin);
+}
+
+export class Bootstrap {
+  constructor(node) {
+    this.node = node;
+    this.enabled = false;
+    this.manual = node.store.manual || [];
+    this.preferred = endpoint(node.store.preferred) || primary;
+    this.url = this.preferred;
+    this.nextReturn = 0;
+    this.checked = new Map();
+    this.probes = new Map();
+    this.cursors = new Map();
+    this.state = 'offline';
+    this.nextDirectory = 0;
+    this.directoryIndex = 0;
+  }
+
+  start(url = this.preferred, manual = false) {
+    if (!endpoint(url)) return this.node.log('Use a URL HTTPS do bootstrap.php ou localhost para testes.');
+    if (manual && endpoint(url) !== this.preferred) {
+      this.manual=[...this.manual.filter(s=>s!==url).slice(-31),endpoint(url)];
+      this.node.save('local','manual',this.manual);
+      this.preferred = endpoint(url);
+      this.node.rememberBoot(this.preferred);
+      this.node.save('local', 'preferred', this.preferred);
+      this.node.log('Bootstrap padrão definido. ' + this.preferred);
+    }
+    this.stop();
+    this.enabled = true;
+    this.tried = new Set();
+    this.rounds = 0;
+    this.selected = this.preferred;
+    this.select(endpoint(url));
+  }
+
+  stop() {
+    clearTimeout(this.timer);
+    this.controller?.abort();
+    if (this.leave) fetch(this.url, { ...options(this.leave), keepalive: true }).catch(() => {});
+    this.leave = null;
+    this.enabled = false;
+    this.state = 'offline';
+    this.node.changed();
+  }
+
+  select(url) {
+    this.controller?.abort();
+    this.controller = new AbortController();
+    this.url = url;
+    this.acks = [];
+    this.messageAcks = [];
+    this.after = '';
+    this.since = 0;
+    this.roster = new Set();
+    this.collecting = new Set();
+    this.complete = false;
+    this.leave = null;
+    this.session = crypto.randomUUID();
+    this.state = 'connecting';
+    this.node.log('Conectando a ' + url);
+    this.poll(this.controller.signal);
+  }
+
+  async fetchJSON(url, body, signal, limit = 2000000) {
+    const abort = new AbortController();
+    const cancel = () => abort.abort();
+    const timer = setTimeout(cancel, 6500);
+    signal?.addEventListener('abort', cancel);
+    try {
+      if (signal?.aborted) throw Error('Cancelado');
+      const r = await fetch(url, { ...options(body), signal: abort.signal });
+      if (!r.ok || !r.headers.get('content-type')?.startsWith('application/json')) throw Error('HTTP ' + r.status);
+      const reader = r.body.getReader();
+      const decoder = new TextDecoder();
+      let raw = '', size = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if ((size += value.length) > limit) {
+          cancel();
+          throw Error('Resposta grande demais');
+        }
+        raw += decoder.decode(value, { stream: true });
+      }
+      const data = JSON.parse(raw + decoder.decode());
+      if (data?.v !== 1 || data.ok !== true) throw Error('Resposta inválida');
+      return data;
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', cancel);
+    }
+  }
+
+  // Nunca enviar identidade, anúncios nem mensagens para um simples endereço recebido.
+  async probe(url) {
+    if (url !== this.selected && !trustedEndpoint(url, this.manual)) throw Error('Origem não autorizada');
+    if ((this.checked.get(url) || 0) > Date.now()) return;
+    if (!this.probes.has(url)) {
+      const probe = crypto.randomUUID();
+      const request = this.fetchJSON(url, JSON.stringify({ probe }), null, 2048).then(data => {
+        if (data.service !== 'zypay2-p2p-v2' || data.probe !== probe || data.endpoint !== url) {
+          throw Error('Serviço de bootstrap inválido');
+        }
+        this.checked.set(url, Date.now() + 300000);
+        this.node.validated(url);
+      }).finally(() => this.probes.delete(url));
+      this.probes.set(url, request);
+    }
+    return this.probes.get(url);
+  }
+
+  async request(url, action, fields, signal) {
+    await this.probe(url);
+    if (signal?.aborted) throw Error('Cancelado');
+    const { body, nonce } = await signedRequest(this.node.identity, url, {
+      action, session: this.session, card: this.node.card, ...fields
+    });
+    const start = performance.now();
+    const data = await this.fetchJSON(url, body, signal);
+    if (data.nonce !== nonce) throw Error('Resposta inválida');
+    this.node.quality.sample(url, performance.now() - start);
+    return data;
+  }
+
+  async poll(signal) {
+    const n = this.node, url = this.url;
+    try {
+      // Só divulgar um novo endereço como rota própria depois da confirmação do PHP.
+      const card = await n.contact(url);
+      if (signal.aborted) return;
+      const data = await this.request(url, 'sync', {
+        card, acks: this.acks, messageAcks: this.messageAcks, after: this.after, since: this.since
+      }, signal);
+      if (signal.aborted) return;
+      const messages = data.messages ?? [];
+      if (!Array.isArray(data.signals) || !Array.isArray(messages) ||
+          data.signals.length > 24 || messages.length > 16) throw Error('Diretório inválido');
+      const membershipChanged = this.page(data);
+      if (this.selected === url && !this.manual.includes(url)) {
+        this.manual = [...this.manual.slice(-31), url];
+        n.save('local', 'manual', this.manual);
+      }
+      n.announce(card);
+      if (this.state !== 'online') {
+        this.state = 'online';
+        n.rememberBoot(url);
+        if (url !== this.preferred) this.nextReturn = Date.now() + 15000;
+        n.log('Bootstrap conectado. ' + url);
+      }
+      this.tried.clear();
+      this.rounds = 0;
+      // Pronto antes de pagehide, quando o navegador pode encerrar a página imediatamente.
+      const leave = await signedRequest(n.identity, url, { action: 'leave', session: this.session, card: n.card });
+      if (signal.aborted) return;
+      this.leave = leave.body;
+      await n.learn(data.peers);
+      if (signal.aborted) return;
+      if (membershipChanged) n.changed();
+      this.acks = [];
+      for (const item of data.signals) {
+        if (!/^[a-f0-9]{64}$/.test(item?.token)) continue;
+        this.acks.push(item.token);
+        await n.learn([item.card]);
+        if (signal.aborted) return;
+        n.receiveSignal(item.packet).catch(() => {});
+      }
+      this.messageAcks = [];
+      for (const item of messages) {
+        if (typeof item?.token !== 'string' || !/^[a-f0-9]{64}$/.test(item.token)) continue;
+        if (item.card?.id === item.packet?.from && item.packet?.to === n.id) {
+          await n.learn([item.card]);
+          if (signal.aborted) return;
+          // Um pacote adulterado é descartado sem gerar recibo nem derrubar a sessão.
+          await n.messages.receive(item.packet).catch(() => {});
+          if (signal.aborted) return;
+        }
+        this.messageAcks.push(item.token);
+      }
+      n.reconcile();
+      if (url !== this.preferred && Date.now() >= this.nextReturn) {
+        this.nextReturn = Date.now() + 15000;
+        this.tryPreferred(signal).catch(() => {});
+      } else if (Date.now() >= this.nextDirectory) this.discover(signal).catch(() => {});
+      const large = this.roster.size >= 512;
+      const fast = n.messages.pending.size || (!this.complete && this.after);
+      const interval = fast ? 900 : large ? 8000 : n.negotiating() ? 900 : 3000;
+      this.timer = setTimeout(() => this.poll(signal), interval + Math.random() * (large ? 800 : 200));
+    } catch (e) {
+      if (signal.aborted) return;
+      this.state = 'offline';
+      this.checked.delete(url);
+      n.quality.failure(url);
+      this.leave = null;
+      this.tried.add(url);
+      n.log('Bootstrap indisponível (' + e.message + '). Os canais diretos continuam ativos.');
+      const alternatives=n.quality.rank([...n.boots].filter(other => !this.tried.has(other)));
+      const next = !this.tried.has(this.preferred) ? this.preferred :
+        alternatives.find(other=>this.manual.includes(other)||other===primary)||alternatives[0];
+      const delay = next ? 300 : Math.min(30000, 1200 * 2 ** this.rounds++) + Math.random() * 500;
+      if (!next) this.tried.clear();
+      this.timer = setTimeout(() => this.select(next || this.preferred), delay);
+    }
+  }
+
+  page(data) {
+    checkPage(data, this.after);
+    if (!this.after) this.cycleStart = data.serverTime;
+    for (const id of data.ids) this.collecting.add(id);
+    if (this.collecting.size > 16384) throw Error('Diretório excessivo');
+    this.after = data.next || '';
+    if (this.after) return false;
+    const roster = this.collecting;
+    const changed = !this.complete || roster.size !== this.roster.size ||
+      [...roster].some(id => !this.roster.has(id));
+    this.roster = roster;
+    this.collecting = new Set();
+    this.complete = true;
+    this.since = Math.max(0, this.cycleStart - 1000);
+    return changed;
+  }
+
+  // Consulta pontual para juntar grupos em servidores diferentes, sem registrar outra sessão.
+  async tryPreferred(signal) {
+    // Consultar sem registrar outra sessão nem interromper a conexão de reserva.
+    const url = this.preferred;
+    this.checked.delete(url);
+    const data = await this.request(url, 'directory', {}, signal);
+    if (signal.aborted || this.state !== 'online' || url !== this.preferred) return;
+    checkPage(data, '');
+    this.start();
+  }
+
+  async discover(signal) {
+    this.nextDirectory = Date.now() + (this.node.links.size < MIN_LINKS ? 15000 : 90000);
+    const others = [...this.node.boots].filter(url => url !== this.url && url !== this.preferred);
+    if (!others.length) return;
+    const url = others[this.directoryIndex++ % others.length];
+    const after = this.cursors.get(url) || '';
+    const data = await this.request(url, 'directory', { after }, signal);
+    if (signal.aborted) return;
+    checkPage(data, after);
+    this.cursors.set(url, data.next);
+    await this.node.learn(data.peers);
+  }
+}
+
+function checkPage(data, after) {
+  const { ids, peers, next, serverTime } = data;
+  if (!Array.isArray(ids) || ids.length > 128 || !Array.isArray(peers) || peers.length > ids.length ||
+      !Number.isSafeInteger(serverTime) || ids.some((id, i) => typeof id !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(id) || id <= (i ? ids[i - 1] : after)) ||
+      peers.some(peer => !ids.includes(peer?.id)) ||
+      (next !== null && (!ids.length || next !== ids.at(-1)))) throw Error('Página de diretório inválida');
+}

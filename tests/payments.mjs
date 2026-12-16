@@ -1,0 +1,491 @@
+import assert from 'node:assert/strict';
+import { browser, php, until } from './chrome.mjs';
+import { click, waitFor, panel, submit, signIn } from './ui.mjs';
+import { crc, commissionAddress } from '../payments/rules.js';
+import {zypay,channel} from '../api/client.js';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+
+const pass='Mesa de testes com quatro janelas!';
+const act=(t,name)=>click(t,'[data-action="'+name+'"]');
+const tlv=(tag,value)=>tag+String(value.length).padStart(2,'0')+value;
+const pix='000201'+tlv('26',tlv('00','br.gov.bcb.pix')+tlv('01','test@example.com'))+
+  '520400005303986540510.005802BR5905LOJAS6009SAO PAULO62070503***6304';
+const brcode=pix+crc(pix);
+
+// Bloquear toda saída financeira. O teste usa os canais WebRTC, o PHP e chaves temporárias reais.
+function fixture(code) {
+  const original=fetch;
+  window.NDEFReader=class {
+    async write(value,{signal,overwrite}) {
+      if (signal.aborted || overwrite) throw Error('etiqueta protegida');
+      mock.tag=value;
+    }
+    async scan({signal}) {
+      if (!signal.aborted) this.onreading({message:{records:[{recordType:'text',data:new TextEncoder().encode(mock.tag)}]}});
+    }
+  };
+  window.mock={chain:{},txs:[],balance:'0x3b9aca00',woovi:[],fail:false};
+  window.fetch=async(url,options={})=>{
+    const dest=new URL(url,location.href);
+    if (dest.host==='api.coinbase.com') return Response.json({data:{currency:'USDC',rates:{BRL:'5'}}});
+    if (dest.host==='api.mercadobitcoin.net') return Response.json([{pair:'USDC-BRL',last:'5'}]);
+    if (dest.origin===location.origin) {
+      if (dest.pathname.endsWith('bootstrap.php')) {
+        const req=JSON.parse(options.body);
+        if (req.payload && JSON.parse(atob(req.payload)).action==='asaas-pix') throw Error('saída indevida');
+      }
+      return original(url,options);
+    }
+    const request=options.body && JSON.parse(options.body);
+    if (dest.href===mock.testBootstrap && dest.hostname==='127.0.0.1' && request?.zyApi===1)
+      return original(url,options);
+    if (dest.host==='api.woovi.com') {
+      const path=dest.pathname.slice(8);
+      mock.woovi.push(path);
+      if (path==='company') return Response.json({company:{name:'Fake'}});
+      if (path==='account') return Response.json({accounts:[{isDefault:true,balance:{available:50000}}]});
+      if (path==='decode/emv') return Response.json({emv:{transactionAmount:'10.00'}});
+      if (path==='charge') {
+        const {crc}=await import('/payments/rules.js');
+        const base=code.slice(0,-4).replace('540510.00',request.value===1?'54040.01':'54049.99');
+        mock[request.correlationID]=request.value;
+        return Response.json({charge:{...request,brCode:base+crc(base)}});
+      }
+      if (path.startsWith('charge/')) {
+        const value=mock[path.slice(7)];
+        const paid=value===1?mock.first:mock.rest;
+        return Response.json({charge:{value,status:paid?'COMPLETED':'ACTIVE',correlationID:path.slice(7)}});
+      }
+      if (path==='payment') {
+        if (request.autoApprove!==false) throw Error('aprovação automática');
+        mock.draft={...request,status:'CREATED'};
+        return Response.json({payment:mock.draft});
+      }
+      if (path==='payment/approve') {
+        if (mock.draft.correlationID!==request.correlationID) throw Error('ordem errada');
+        mock.draft.status='CONFIRMED';
+        return Response.json({payment:mock.draft});
+      }
+      if (path.startsWith('payment/') && mock.draft?.status==='CREATED') return Response.json({payment:mock.draft});
+      if (path.startsWith('payment/')) return Response.json({payment:{status:'CONFIRMED',value:1000,correlationID:path.slice(8)},
+        transaction:{value:1000,endToEndId:'E1234567890123456789012345678901'}});
+    }
+    if (!['forno.celo.org','celo.drpc.org','celo-rpc.publicnode.com'].includes(dest.host)) throw Error('saída indevida');
+    const {method,params,id}=request;
+    const reply=result=>Response.json({id,result});
+    const data={eth_chainId:'0xa4ec',eth_call:mock.balance,eth_gasPrice:'0x2540be400',eth_maxPriorityFeePerGas:'0x1',
+      eth_getTransactionCount:'0x'+(1+mock.txs.length).toString(16),eth_estimateGas:'0x30d40',eth_blockNumber:'0x80'};
+    if (method in data) return reply(data[method]);
+    if (method==='eth_getBlockByNumber') return reply({hash:'0x'+'a'.repeat(64),
+      number:params[0]==='finalized'?(mock.hold?'0x10':'0x70'):params[0]});
+    if (method==='eth_getTransactionByHash') return reply(mock.chain[params[0]]?.tx||null);
+    if (method==='eth_getTransactionReceipt') return reply(mock.chain[params[0]]?.receipt||null);
+    if (method==='eth_sendRawTransaction') {
+      const {hexToBytes,bytesToHex}=await import('/auth/vendor/hashes/utils.js');
+      const {keccak_256}=await import('/auth/vendor/hashes/sha3.js');
+      const raw=params[0], hash='0x'+bytesToHex(keccak_256(hexToBytes(raw.slice(2))));
+      if (!raw.startsWith('0x7b')) throw Error('tipo de transação');
+      const input='0x'+raw.slice(raw.indexOf('a9059cbb'),raw.indexOf('a9059cbb')+200);
+      const token='0xceba9300f2b948710d2653dd7b07f33a8b32118c';
+      const tx={from:mock.wallet,to:token,hash,input,blockHash:'0x'+'a'.repeat(64),feeCurrency:'0x2f25deb3848c207fc8e0c34035b3ba7fc157602b'};
+      const receipt={transactionHash:hash,status:mock.revert?'0x0':'0x1',blockNumber:'0x60',blockHash:tx.blockHash,logs:[{address:token,
+        topics:['0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef',
+          '0x'+mock.wallet.slice(2).toLowerCase().padStart(64,'0'),'0x'+input.slice(10,74)],data:'0x'+input.slice(74,138)}]};
+      mock.chain[hash]={tx,receipt};
+      mock.txs.push(tx);
+      if (mock.fail) {mock.fail=false;throw Error('timeout depois da transmissão');}
+      return reply(hash);
+    }
+    throw Error('RPC não esperado');
+  };
+}
+const chrome=await browser(), web=await php();
+let a,b;
+const screen=t=>t.run("document.querySelector('#screen')?.innerText.slice(-600)");
+async function init() {
+  const t=await chrome.tab(web.url,undefined,'('+fixture.toString()+')('+JSON.stringify(brcode)+')');
+  await panel(t);
+  await t.run(`(async()=>{
+    const req=q=>new Promise(r=>q.onsuccess=()=>r(q.result));
+    const db=await req(indexedDB.open('Zypay2-Accounts:/'));
+    const [u]=await req(db.transaction('accounts').objectStore('accounts').getAll());
+    mock.wallet=u.wallet.address;
+    mock.owner=u.id;
+    db.close();
+  })()`);
+  return t;
+}
+async function settle(sender,receiver,n) {
+  if (n>2) {
+    await until(()=>sender.run(`mock.txs.length===${n-2}`),'somente teste publicado',20000);
+    await until(()=>sender.run("!!document.querySelector('[data-action=refreshOrder]:enabled')"),'aguardando o outro nó');
+    assert.equal(await sender.run('mock.txs.length'),n-2);
+    const chain=await sender.run('mock.chain');
+    await receiver.run(`Object.assign(mock.chain,${JSON.stringify(chain)})`);
+    if (n===3) await Promise.all([act(receiver,'refreshOrder'),act(sender,'refreshOrder')]);
+    else await act(sender,'refreshOrder');
+  }
+  await until(()=>sender.run(`mock.txs.length===${n}`),'publicação de todos os envios',20000);
+  const chain=await sender.run('mock.chain');
+  await receiver.run(`Object.assign(mock.chain,${JSON.stringify(chain)})`);
+  await waitFor(sender,'[data-action=refreshOrder]');
+  await act(sender,'refreshOrder');
+}
+async function done(t) {
+  await until(()=>t.run(`document.querySelector('#orderStatus')?.textContent==='Concluído'`),'confirmação bilateral',32000);
+}
+async function lock(t) {
+  await t.run(`(()=>{
+    const time=Date.now;
+    try {Date.now=()=>time()+601000;document.querySelector('#theme').click();}
+    finally {Date.now=time;}
+  })()`);
+  await waitFor(t,'#pass');
+  assert.equal(await t.run("!!document.querySelector('#dock,#payPassword,#walletSecret')"),false);
+}
+async function persisted(t,property) {
+  return t.run(`import('./payments/journal.js').then(async m=>{
+    const db=await m.journal(mock.owner);
+    try {return ${property}} finally {db.close();}
+  })`);
+}
+async function publish(side) {
+  await act(b,'navigate|Mercado');
+  await waitFor(b,'#marketContent');
+  await act(b,'marketSelect|'+side);
+  await waitFor(b,'[data-action="marketSelect|'+side+'"][aria-selected=true]');
+  await b.run("marketQty.value='10';marketPrice.value='5';marketQty.form.requestSubmit()");
+  await waitFor(b,'dialog .primary');
+  await click(b,'dialog .primary');
+  await waitFor(b,'[data-action^=marketCancel]');
+}
+async function maker() {
+  await act(b,'navigate|Transferências');
+  await waitFor(b,'[data-action^=showOrder]');
+  await click(b,'[data-action^=showOrder]');
+}
+const sign=async t=>{
+  await t.run("if(document.getElementById('shareCommission'))shareCommission.checked=true");
+  return submit(t,{payPassword:pass},'[data-submit=authorizePayment]');
+};
+// Perfis e identidades exclusivos do teste. Só o resumo assinado circula no WebRTC.
+async function sendHistory(destination) {
+  const {identity}=await (await import('./p2p/store.js')).signingContext();
+  const {newIdentity}=await import('./p2p/protocol.js');
+  const {digest}=await import('./payments/rules.js');
+  const {signed,validateBlock}=await import('./payments/journal.js');
+  const {sendDirect}=await import('./p2p/app.js');
+  const others=await Promise.all([newIdentity(),newIdentity()]);
+  let previous='0'.repeat(64);
+  for (let i=0;i<28;i++) {
+    const id=crypto.randomUUID(),other=others[i%2];
+    const common={type:'receipt',prev:previous,id,hash:await digest(id)};
+    const link=await signed(identity,{...common,node:identity.id,other:other.id});
+    const block=[link,await signed(other,{...common,node:other.id,other:identity.id})];
+    previous=await validateBlock(block);
+    const packet={protocol:'zy-pay-1',action:'block',block};
+    if (i<2) {
+      const notice=await signed(other,{type:'report',id,node:other.id,other:identity.id,hash:await digest(link.data)});
+      await sendDirect(destination,{protocol:'zy-pay-1',action:'report',report:{link,notice,block}});
+    }
+    if (i===27) {window.sendLast=()=>sendDirect(destination,packet);return;}
+    await sendDirect(destination,packet);
+  }
+}
+async function apiScenario(){
+  const server=await php();
+  async function setup(t,host){
+    await t.run('mock.testBootstrap='+JSON.stringify(host));
+    await click(t,'#settings-tab-3');
+    await waitFor(t,'#apiSubmit:enabled');
+    await submit(t,{apiLogin:pass,apiHost:host},'[data-submit=saveApiHost]');
+    const key=await t.run('apiCredential.value');
+    assert.ok(/^zy2_[a-f0-9]{64}$/.test(key));
+    const pipe=await channel(host,key);
+    const packet=await pipe.pack('request',crypto.randomUUID(),Date.now(),{action:'saldo',params:{}});
+    assert.ok(!JSON.stringify(packet).includes('saldo'));
+    await assert.rejects(pipe.open('response',packet));
+    await assert.rejects(pipe.open('request',{...packet,id:crypto.randomUUID()}));
+    const client=zypay(host,key);
+    if (t===b) {
+      const phpClient=spawn('php',['-r',String.raw`require 'api/Client.php';
+        [$url,$key]=json_decode(stream_get_contents(STDIN),true);
+        echo json_encode((new \Zypay\Client($url,$key))->request('saldo'));`],{windowsHide:true});
+      let output='';
+      phpClient.stdout.on('data',chunk=>{output+=chunk;});
+      phpClient.stdin.end(JSON.stringify([host,key]));
+      const [exit]=await once(phpClient,'close');
+      assert.equal(exit,0);
+      assert.equal(JSON.parse(output).centavos,500000);
+    }
+    return client;
+  }
+  try {
+    const [merchant,payer]=await Promise.all([setup(b,web.url+'api/index.php'),setup(a,server.url+'p2p/bootstrap.php')]);
+    const balance=await payer.saldo();
+    assert.equal(balance.centavos,500000);
+    const invoice=await merchant.receber(1000,'compra-001');
+    assert.ok(invoice.codigo && !invoice.concluida);
+    assert.equal((await merchant.receber(1000,'compra-001')).id,invoice.id);
+    await assert.rejects(merchant.receber(1001,'compra-001'),e=>e.status===409);
+    assert.equal((await payer.consultarCodigo(invoice.codigo)).centavos,1000);
+    const order=await payer.pagar(invoice.codigo,'pagamento-001',1000);
+    assert.equal(order.status,'aguardando_autorizacao');
+    assert.equal(await a.run('mock.txs.length'),0);
+    assert.equal((await payer.operacao('pagamento-001')).id,invoice.id);
+    await assert.rejects(payer.confirmar(order.id),e=>e.status===409);
+    for(const t of [a,b]){
+      await act(t,'navigate|Transferências');
+      await act(t,'showOrder|'+invoice.id);
+    }
+    await act(a,'prepareOrder');
+    await waitFor(a,'#payPassword');
+    await click(a,'#apiConsent');
+    await sign(a);
+    assert.equal(await a.run('mock.txs.length'),0);
+    assert.equal((await payer.transacao(order.id)).status,'autorizada');
+    assert.equal((await payer.confirmar(order.id)).status,'processando');
+    await settle(a,b,2);
+    await done(a);await done(b);
+    assert.equal((await merchant.transacao(order.id)).concluida,true);
+    assert.equal((await payer.confirmar(order.id)).status,'concluida');
+    assert.equal((await payer.pagar(invoice.codigo,'pagamento-001',1000)).status,'concluida');
+    assert.equal((await payer.extrato()).total,1);
+    assert.equal(await a.run('mock.txs.length'),2);
+    assert.deepEqual(chrome.errors,[]);
+    console.log('OK API PHP própria e bootstrap externo, cifra, idempotência, saldo, cobrança, autorização e liquidação simulada.');
+  } finally {server.close();}
+}
+async function scenario() {
+  [a,b]=await Promise.all([init(),init()]);
+  await until(async()=> (await a.state()).connected.includes((await b.state()).id),'WebRTC');
+  if (process.argv.includes('--api')) return apiScenario();
+  await act(b,'navigate|Transferências');
+  await act(b,'selectTab|Receber');
+  await act(b,'receivePage|Zypay');
+  await submit(b,{receiveValue:'10,00'},'[data-submit=submitReceiveAmount]');
+  await waitFor(b,'#receiveCode');
+  const code=await b.run('receiveCode.value');
+  await act(b,'writeNfc');
+  assert.equal(await b.run('mock.tag'),code);
+  assert.match(code,/^ZYPAY2\..*\.2000000\.\d+\.1000\.5000000$/);
+  const image=await b.run(`(async()=>{
+    const img=document.querySelector('img[alt="QR Code"]');await img.decode();
+    const c=document.createElement('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;
+    const ctx=c.getContext('2d');ctx.drawImage(img,0,0);
+    await import('/payments/vendor/jsqr/jsQR.js');
+    return jsQR(ctx.getImageData(0,0,c.width,c.height).data,c.width,c.height)?.data;
+  })()`);
+  assert.equal(image,code);
+  await act(a,'navigate|Transferências');
+  await act(a,'selectMethod|Zypay');
+  await act(a,'transferOptions');
+  await act(a,'codePage');
+  await submit(a,{transferCode:'ZYPAY-DEMO-7K29M4'},'[data-submit=reviewPayment]');
+  assert.equal(await a.run('!!document.querySelector("#payPassword")'),false);
+  await submit(a,{transferCode:code.replace('.2000000.','.1000000.').replace('.1000.5000000','.500.5000000')},'[data-submit=reviewPayment]');
+  await until(()=>a.run("payError.textContent.includes('não confirmou')"),'rejeição de código adulterado');
+  await act(a,'selectTab|Pagar');
+  await act(a,'selectMethod|Zypay');
+  await act(a,'nfcPage');
+  await a.run(`mock.tag=${JSON.stringify(code)}`);
+  await act(a,'enableNfc');
+  await waitFor(a,'#payPassword');
+  assert.ok((await screen(a)).includes(commissionAddress));
+  assert.match(await a.run("document.querySelector('#screen').innerText"),/0 nó\(s\) e 1 bootstrap/);
+  await a.run('mock.fail=true');
+  await sign(a);
+  await until(()=>a.run('mock.txs.length===1'),'timeout simulado');
+  await act(a,'refreshOrder');
+  await settle(a,b,2);
+  await done(a);await done(b);
+  const txs=await a.run("mock.txs");
+  assert.equal(parseInt(txs[0].input.slice(74,138),16),1986000);
+  assert.equal(parseInt(txs[1].input.slice(74,138),16),10000);
+  assert.equal('0x'+txs[1].input.slice(34,74),commissionAddress.toLowerCase());
+  console.log('OK QR, rejeição de código falso, WebRTC direto, envio CIP-64, recuperação sem duplicar e duas assinaturas');
+  await act(a,'navigate|Transferências');
+  await act(a,'selectTab|Receber');
+  await act(a,'receivePage|PIX');
+  assert.equal(await a.run("receiveValue.form.querySelector('button').disabled"),true);
+  await submit(a,{receiveValue:'10'},'[data-submit=submitReceiveAmount]');
+  await until(()=>a.run("payError.textContent.includes('Sem oferta')"),'PIX bloqueado sem oferta');
+  await b.run(`import('/integrations/store.js').then(m=>m.accessStore(mock.owner,s=>{
+    s.woovi={token:'teste',phase:'connected',checked:Date.now(),revision:crypto.randomUUID()};
+  },true))`);
+  await publish('Venda');
+  await until(()=>a.run("pixAvailability.textContent.includes('Há ofertas')"),'anúncio');
+  await submit(a,{receiveValue:'10'},'[data-submit=submitReceiveAmount]');
+  await waitFor(a,'#receiveCode');
+  assert.equal(await a.run("import('/payments/rules.js').then(m=>m.pixCode(receiveCode.value).cents)"),1);
+  await maker();
+  await b.run('mock.first=true');
+  await act(b,'refreshOrder');
+  await until(()=>b.run("orderStatus.textContent.includes('restante')"),'teste de R$ 0,01');
+  await act(a,'refreshOrder');
+  await until(()=>a.run("orderStatus.textContent.includes('restante')"),'liberação do QR restante');
+  assert.equal(await a.run("import('/payments/rules.js').then(m=>m.pixCode(receiveCode.value).cents)"),999);
+  await b.run('mock.rest=true');
+  await act(b,'refreshOrder');
+  await waitFor(b,'[data-action=prepareOrder]');
+  await act(b,'prepareOrder');
+  await waitFor(b,'#payPassword');
+  await sign(b);await settle(b,a,3);
+  await done(a);await done(b);
+  assert.equal(await b.run('parseInt(mock.txs[0].input.slice(74,138),16)'),1);
+  assert.equal(await b.run('parseInt(mock.txs[1].input.slice(74,138),16)'),1999999);
+  console.log('OK PIX de entrada via Woovi simulada, comissão e gás assumidos pelo mediador');
+  await publish('Compra');
+  await act(a,'navigate|Transferências');
+  await act(a,'selectMethod|PIX');
+  await until(()=>a.run("pixAvailability.textContent.includes('Há ofertas')"),'oferta de compra');
+  await act(a,'codePage');
+  await submit(a,{transferCode:brcode},'[data-submit=reviewPayment]');
+  await submit(a,{},'[data-submit=pixRequest]');
+  await waitFor(a,'#payPassword');
+  await sign(a);
+  assert.equal(await persisted(a,'db.state.orders[0].txs.length'),1);
+  assert.equal(await persisted(a,'db.state.orders[0].hashes.length'),1);
+  if (process.argv.includes('--background') || process.argv.includes('--resume')) {
+    const initial=await a.run('mock');
+    if (process.argv.includes('--resume')) {
+      await a.cmd('Page.reload');
+      await waitFor(a,'#pass');
+      await a.run(`Object.assign(mock,${JSON.stringify(initial)}); void 0`);
+      await signIn(a,'testelocal',pass);
+      await until(async()=> (await a.state()).connected.includes((await b.state()).id),'reconexão');
+      await act(a,'navigate|Transferências');
+      await waitFor(a,'[data-action^=showOrder]');
+      await click(a,'[data-action^=showOrder]');
+      await waitFor(a,'#payPassword');
+      assert.equal(await a.run('mock.txs.length'),3);
+      await b.run(`Object.assign(mock.chain,${JSON.stringify(initial.chain)})`);
+      await sign(a);
+    } else {
+      await lock(a);
+      await b.run(`Object.assign(mock.chain,${JSON.stringify(initial.chain)})`);
+    }
+    await until(()=>a.run('mock.txs.length===5'),'assinatura e envio das próximas etapas',34000);
+    const chain=await a.run('mock.chain');
+    await b.run(`Object.assign(mock.chain,${JSON.stringify(chain)})`);
+    await until(()=>persisted(b,'db.state.orders[0].readyPix'),'PIX para autorizar',32000);
+    await maker();
+    await waitFor(b,'#payPassword');
+    await b.run('mock.hold=true');
+    await sign(b);
+    assert.equal(await b.run("mock.woovi.includes('payment')"),false);
+    await lock(b);
+    await b.run('mock.hold=false');
+    await until(()=>b.run("mock.woovi.includes('payment/approve')"),'PIX autorizado com tela bloqueada',32000);
+    await until(()=>persisted(b,'db.state.orders[0].done'),'recibo na tela bloqueada',34000);
+    assert.equal(await b.run("mock.woovi.filter(p=>p==='payment/approve').length"),1);
+    assert.equal(await a.run("mock.txs.length"),5);
+    assert.ok(await persisted(b,'db.state.audits.length>=1'));
+    assert.deepEqual(chrome.errors,[]);
+    console.log('OK assinatura por etapa, continuação '+(process.argv.includes('--resume')?'após reinício':'durante bloqueio')+
+      ', finalidade, auditoria da comissão e PIX uma vez com tela bloqueada');
+    return;
+  }
+  if (process.argv.includes('--stop')) {
+    await waitFor(a,'[data-action=stopAfterTest]');
+    assert.equal(await a.run('mock.txs.length'),3);
+    await act(a,'stopAfterTest');
+    await click(a,'dialog .primary');
+    await until(()=>a.run("orderStatus.textContent.includes('Encerrado após o teste')"),'teste interrompido');
+    assert.equal(await a.run('mock.txs.length'),3);
+    assert.equal(await b.run("mock.woovi.includes('payment')"),false);
+    assert.match(await a.run('orderReputation.innerText'),/0 de 3/);
+    assert.deepEqual(chrome.errors,[]);
+    console.log('OK encerramento após o teste sem enviar restante, comissão ou PIX');
+    return;
+  }
+  await settle(a,b,5);
+  await maker();
+  await waitFor(b,'#payPassword');
+  assert.equal(await b.run("mock.woovi.includes('payment')"),false);
+  await b.run('mock.hold=true');
+  await sign(b);
+  assert.equal(await b.run("mock.woovi.includes('payment')"),false);
+  await b.run('mock.hold=false');
+  await act(b,'refreshOrder');
+  await until(()=>b.run("mock.woovi.some(x=>x.startsWith('payment/'))"),'pagamento PIX');
+  await a.run("document.querySelector('[data-action=refreshOrder]')?.click()");
+  await done(a);await done(b);
+  assert.equal(await b.run("mock.woovi.filter(x=>x==='payment').length"),1);
+  assert.equal(await b.run("mock.woovi.filter(x=>x==='payment/approve').length"),1);
+  console.log('OK PIX de saída somente após confirmação USDC, autorização, consulta à instituição e recibo bilateral');
+  await b.run('mock.revert=true');
+  async function tryTransfer() {
+    await act(a,'navigate|Transferências');
+    await act(a,'selectTab|Receber');
+    await act(a,'receivePage|Zypay');
+    await submit(a,{receiveValue:'3'},'[data-submit=submitReceiveAmount]');
+    await waitFor(a,'#receiveCode');
+    await act(b,'navigate|Transferências');
+    await act(b,'selectMethod|Zypay');
+    await act(b,'transferOptions');
+    await act(b,'codePage');
+    await submit(b,{transferCode:await a.run('receiveCode.value')},'[data-submit=reviewPayment]');
+  }
+  for (let i=1;i<=3;i++) {
+    await tryTransfer();
+    await waitFor(b,'#payPassword');
+    await sign(b);
+    await until(()=>b.run("orderStatus.textContent.includes('revertida')"),'reversão do principal');
+    const text=await b.run('orderReputation.innerText');
+    assert.ok(text.includes(i+' de 3'),text);
+    assert.equal(text.includes('bloqueado localmente'),i===3);
+    assert.equal(await b.run('mock.txs.length'),3+i);
+  }
+  await tryTransfer();
+  await until(()=>b.run("payError.textContent.includes('bloqueado')"),'quarta negociação recusada');
+  assert.equal(await b.run("!!document.querySelector('#payPassword')"),false);
+  console.log('OK três reversões consecutivas sem comissão, bloqueio a partir da quarta negociação');
+  await act(a,'navigate|Início');
+  await click(a,'.movement');
+  await click(a,'[data-action^=showOrder]');
+  await a.run("caseConsent.checked=true;caseText.value='Teste controlado <img src=x> sem prejuízo real'");
+  await act(a,'reportFailure');
+  await click(a,'dialog .primary');
+  await until(()=>a.run("!document.querySelector('[data-action=reportFailure]')"),'denúncia registrada uma vez');
+  assert.match(await a.run('orderReputation.innerText'),/1 de 3/);
+  assert.doesNotMatch(await a.run('orderReputation.innerText'),/bloquead/);
+  await until(()=>b.run(`import('/payments/journal.js').then(async m=>{
+    const db=await m.journal(mock.owner);
+    try {return db.state.reports.length===1 && db.state.orders.filter(o=>o.done).length===3;}
+    finally {db.close();}
+  })`),'propagação e persistência da denúncia');
+  await b.run(`(${sendHistory.toString()})('${(await a.state()).id}')`);
+  await until(()=>a.run("orderReputation.innerText.includes('3 de 30 (10%)')"),'taxa de denúncias recebidas por WebRTC');
+  assert.match(await a.run('orderReputation.innerText'),/bloqueadas pela taxa/);
+  await b.run('sendLast()');
+  await until(()=>a.run("orderReputation.innerText.includes('3 de 31')"),'recuperação da reputação');
+  assert.doesNotMatch(await a.run('orderReputation.innerText'),/bloquead/);
+  console.log('OK bloqueio por reputação com 3 de 30 e desbloqueio ao receber mais um recibo pelo WebRTC');
+  const page=await chrome.tab(web.url+'fraudes.html');
+  await until(()=>page.run("document.querySelector('#cases')?.srcdoc.includes('Teste controlado &lt;img src=x&gt;')"),'página pública pela malha');
+  assert.equal(await page.run("!!cases.contentDocument || !cases.hasAttribute('sandbox') || cases.srcdoc.includes('<img')"),false);
+  assert.equal(await page.run("new DOMParser().parseFromString(cases.srcdoc,'text/html').querySelectorAll('article').length"),1);
+  assert.equal(await page.run("indexedDB.databases().then(d=>d.some(x=>/Accounts|Payments|Integrations|Installation/.test(x.name)))"),false);
+  console.log('OK página externa, denúncia autorizada com termos assinados, sem executar HTML');
+  await act(a,'navigate|Início');
+  await act(a,'navigate|Extrato');
+  assert.equal(await a.run("document.querySelectorAll('.movement').length"),3);
+  await b.cmd('Page.reload');
+  await waitFor(b,'#pass');
+  await signIn(b,'testelocal',pass);
+  await waitFor(b,'.movement');
+  await click(b,'.movement');
+  await click(b,'[data-action^=showOrder]');
+  assert.match(await b.run('orderReputation.innerText'),/bloqueado localmente/);
+  assert.deepEqual(chrome.errors,[]);
+  console.log('OK etiqueta NDEF simulada, uma denúncia sem bloqueio imediato, extrato e persistência após recarga');
+}
+try {
+  await scenario();
+} catch(err) {
+  console.log(chrome.errors);
+  for (const t of [a,b]) if (t) console.log(await screen(t),await t.run('[mock.woovi,mock.txs.length]'));
+  throw err;
+} finally {await chrome.close();web.close();}

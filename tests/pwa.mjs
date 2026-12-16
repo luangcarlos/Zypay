@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import {browser,php,until} from './chrome.mjs';
+import {panel,click,waitFor} from './ui.mjs';
+
+const [chrome,web]=await Promise.all([browser(),php()]);
+try {
+  const t=await chrome.tab(web.url);
+  await panel(t);
+  await until(()=>t.run("!!navigator.serviceWorker.controller"),'controle do service worker',12000);
+  const state=await t.state();
+  assert.equal(state.preferred,web.url+'p2p/bootstrap.php');
+  assert.deepEqual([...state.bootstraps].sort(),[state.preferred,'https://zypay.loan/p2p/bootstrap.php',
+    'https://wordpress1797367664840.app.runonflux.io/p2p/bootstrap.php'].sort());
+  assert.equal(await t.run("document.querySelectorAll('#asaasTrust input:not(:checked)').length"),3);
+  const manifest=await t.cmd('Page.getAppManifest');
+  assert.equal(manifest.url,web.url+'manifest.webmanifest');
+  assert.equal(JSON.parse(manifest.data).display,'standalone');
+  assert.deepEqual(manifest.errors,[]);
+  const {installabilityErrors}=await t.cmd('Page.getInstallabilityErrors');
+  assert.deepEqual(installabilityErrors.filter(e=>!['not-in-incognito','incognito','not-in-main-frame','in-incognito'].includes(e.errorId)),[]);
+  console.log('OK manifesto, ícones, service worker, preferência local e duas reservas, Chrome',installabilityErrors);
+  await until(()=>t.run("!document.getElementById('drawer')"),'menu fechado');
+  await click(t,'#theme');
+  assert.equal(await t.run(`document.querySelector('[data-action="installApp"]').nextElementSibling.textContent.trim()`),'Sobre o Zypay');
+  await click(t,'[data-action=installApp]');
+  await waitFor(t,'.install-help[open]');
+  await click(t,'.install-help button');
+  await until(()=>t.run("!document.getElementById('drawer')"),'menu fechado');
+  await click(t,'#theme');
+  await click(t,'[data-action="navigate|Sobre o Zypay"]');
+  await waitFor(t,'#termos');
+  await click(t,'#termos summary');
+  await click(t,'#privacidade summary');
+  assert.equal(await t.run('document.querySelectorAll("details[open]").length'),2);
+  assert.equal(await t.run('document.querySelectorAll("a[download]").length'),2);
+  assert.equal(await t.run('document.querySelector("article a").href'),'https://github.com/luangcarlos/Zypay');
+  await t.cmd('Emulation.setDeviceMetricsOverride',{width:360,height:720,deviceScaleFactor:1,mobile:true});
+  assert.ok(await t.run('document.documentElement.scrollWidth<=innerWidth'));
+  const files=await t.run('caches.keys().then(async names=>(await (await caches.open(names[0])).keys()).map(r=>new URL(r.url).pathname))');
+  assert.ok(files.includes('/index.php') && files.includes('/p2p/release.json'));
+  assert.equal(files.filter(x=>x.endsWith('.php') && x!=='/index.php').length,0);
+  console.log('OK menu, instalação manual, Sobre, termos, privacidade, links, celular e cache só de arquivos estáticos');
+  const normal=await chrome.tab(web.url,null);
+  await until(()=>normal.run("!!navigator.serviceWorker.controller"),'Chrome fora do modo anônimo');
+  await until(async()=>!(await normal.cmd('Page.getInstallabilityErrors')).installabilityErrors.length,'elegibilidade de instalação');
+  console.log('OK Chrome sem erros de instalação no perfil normal temporário');
+  await normal.close();
+  web.close();
+  await until(()=>fetch(web.url).then(()=>false,()=>true),'servidor desligado');
+  await t.cmd('Page.reload',{ignoreCache:false});
+  await until(()=>t.run('!!document.getElementById("pass")').catch(()=>false),'login offline');
+  assert.equal(await t.run("import('./payments/release.js').then(m=>m.localRelease()).then(id=>id.length)"),64);
+  assert.deepEqual(chrome.errors,[]);
+  console.log('OK abertura da interface e autenticação da versão em modo offline');
+} finally {web.close();await chrome.close();}
