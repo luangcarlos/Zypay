@@ -8,28 +8,107 @@ function storageRoot(): string
     if (isset($root)) return $root;
     $path = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'zy2-v2-' . hash('sha256', __DIR__ . ':' . $_SERVER['SERVER_PORT']);
     check(!is_link($path) && (is_dir($path) || @mkdir($path, 0700) || is_dir($path)), 503);
+    if (DIRECTORY_SEPARATOR === '/') {
+        check((fileperms($path) & 0077) === 0, 503);
+        if (function_exists('posix_geteuid')) check(fileowner($path) === posix_geteuid(), 503);
+    }
     return $root = $path . DIRECTORY_SEPARATOR;
 }
 
-// Uma trava por segmento. O estado transitório pode ser recriado. Um arquivo
-// ilegível falha de forma fechada, sem ignorar o controle de repetição.
+// A trava tem nome estável, inclusive durante a troca atômica do JSON.
+// Só publica uma nova geração após a gravação completa no mesmo diretório.
+function publishSegment(string $path, string $data, bool $durable): void
+{
+    $temp = $path . '.new';
+    if (is_link($temp) || is_file($temp)) check(@unlink($temp), 503);
+    $out = @fopen($temp, 'xb');
+    check($out !== false, 503);
+    $complete = false;
+    try {
+        $complete = @fwrite($out, $data) === strlen($data) && @fflush($out)
+            && (!$durable || @fsync($out));
+    } finally {
+        $closed = fclose($out);
+        if (!$complete || !$closed) @unlink($temp);
+    }
+    check($complete && $closed, 503);
+    // No Windows uma leitura transitória do sistema pode impedir a substituição.
+    // Nunca remova o original para forçar a troca.
+    for ($attempt = 0; $attempt < 6; ++$attempt) {
+        if (@rename($temp, $path)) return;
+        if (DIRECTORY_SEPARATOR === '/') break;
+        usleep(1000 << $attempt);
+    }
+    @unlink($temp);
+    reply(503);
+}
+
+// Os contadores de origem e as presenças expiram sozinhos. Em NTFS, usar um
+// só descritor por consulta evita bloquear o servidor em renomeações. Nunca
+// usar este caminho para nonces, filas ou reservas de pagamento.
+function transientSegment(string $path, ?callable $mutate): array
+{
+    check(!is_link($path), 503);
+    if (!$mutate && !is_file($path)) return [];
+    $file=@fopen($path, $mutate ? 'c+b' : 'rb');
+    check($file !== false && flock($file,$mutate ? LOCK_EX : LOCK_SH),503);
+    try {
+        $raw=stream_get_contents($file);
+        $rows=$raw==='' ? [] : json_decode((string)$raw,true);
+        check(is_array($rows),503);
+        if ($mutate) {
+            $before=$rows;
+            $mutate($rows);
+            if ($rows!==$before) {
+                $data=json_encode($rows,JSON_UNESCAPED_SLASHES);
+                check(is_string($data) && rewind($file) && fwrite($file,$data)===strlen($data)
+                    && (strlen($data)>=strlen($raw) || ftruncate($file,strlen($data))) && fflush($file),503);
+            }
+        }
+        return $rows;
+    } finally {
+        flock($file,LOCK_UN);
+        fclose($file);
+    }
+}
+
 function segment(string $name, ?callable $mutate = null): array
 {
+    check(preg_match('/^[a-z]+-[0-9a-f]{1,4}(?:-[0-9a-f]{4})?$/D', $name) === 1, 503);
     $path = storageRoot() . $name . '.json';
-    if (!$mutate && !is_file($path)) return [];
-    $file = @fopen($path, $mutate ? 'c+b' : 'rb');
+    if (DIRECTORY_SEPARATOR !== '/' && preg_match('/^(ip|joins|peers)-/', $name)) {
+        return transientSegment($path,$mutate);
+    }
+    // Em POSIX, a abertura do arquivo lê uma geração completa antes ou depois da troca.
+    if (!$mutate && DIRECTORY_SEPARATOR === '/') {
+        check(!is_link($path),503);
+        if (!is_file($path)) return [];
+        $rows=json_decode((string)@file_get_contents($path),true);
+        check(is_array($rows),503);
+        return $rows;
+    }
+    check(!is_link($path . '.lock'), 503);
+    if (!$mutate && !is_file($path . '.lock') && !is_file($path)) return [];
+    $file = @fopen($path . '.lock', 'c+b');
     check($file !== false && flock($file, $mutate ? LOCK_EX : LOCK_SH), 503);
     try {
-        $raw = stream_get_contents($file);
-        $rows = $raw === '' ? [] : json_decode((string)$raw, true);
+        clearstatcache(true, $path);
+        check(!is_link($path), 503);
+        $exists = is_file($path);
+        $raw = $exists ? @file_get_contents($path) : '';
+        check(is_string($raw), 503);
+        $payout = str_starts_with($name, 'payout-');
+        // A versão anterior podia criar caixas ou filas de consulta vazias.
+        check(!$exists || $raw !== '' || str_starts_with($name,'box-') || str_starts_with($name,'api-'), 503);
+        $rows = $raw === '' ? [] : json_decode($raw, true);
         check(is_array($rows), 503);
         if ($mutate) {
             $before = $rows;
             $mutate($rows);
             if ($rows !== $before) {
                 $data = json_encode($rows, JSON_UNESCAPED_SLASHES);
-                check(is_string($data) && rewind($file) && fwrite($file, $data) === strlen($data)
-                    && (strlen($data) >= strlen($raw) || ftruncate($file, strlen($data))) && fflush($file), 503);
+                check(is_string($data), 503);
+                publishSegment($path, $data, $payout || str_starts_with($name,'api-'));
             }
         }
         return $rows;
@@ -72,7 +151,7 @@ function consume(array &$entry, int $now, int $capacity, int $period): void
 function checkSource(string $group, int $now, ?string $newId = null): void
 {
     $join = $newId !== null;
-    $name = ($join ? 'joins-' : 'ip-') . substr($group, 0, 2);
+    $name = ($join ? 'joins-' : 'ip-') . substr($group, 0, 2) . directorySuffix($group);
     segment($name, function (&$rows) use ($group, $now, $join, $newId) {
         $rows = array_filter($rows, fn($r) => $r['at'] > $now - 120000);
         if (!isset($rows[$group]) && count($rows) >= 1024) throttle();
@@ -91,13 +170,15 @@ function checkSource(string $group, int $now, ?string $newId = null): void
 
 function checkSender(string $id, string $nonce, int $time, int $now): void
 {
-    segment('auth-' . substr($id, 0, 2), function (&$rows) use ($id, $nonce, $time, $now) {
+    segment('auth-' . substr($id, 0, 2) . directorySuffix($id), function (&$rows) use ($id, $nonce, $time, $now) {
         $rows = array_filter($rows, fn($r) => $r['at'] > $now - 120000);
         if (!isset($rows[$id]) && count($rows) >= 256) throttle();
         $entry = $rows[$id] ?? [];
         $entry['used'] = array_filter($entry['used'] ?? [], fn($t) => $t > $now - 60000);
         check(!isset($entry['used'][$nonce]), 409);
         consume($entry, $now, 48, 10000);
+        // Um relógio retrocedendo não deve tornar a lista ilimitada.
+        check(count($entry['used']) < 640, 429);
         $entry['used'][$nonce] = $time;
         $rows[$id] = $entry;
     });
@@ -107,25 +188,54 @@ const PARTITIONS = 32;
 const PAGE_SIZE = 128;
 const PRESENCE_MS = 35000;
 
+// O valor padrão 0 mantém os nomes e o diretório de instalações existentes.
+// Divisão pelos últimos bits do hash. Os primeiros continuam selecionando
+// segmentos independentes dentro de cada grupo.
+function directoryBits(): int
+{
+    static $bits;
+    if ($bits === null) {
+        $raw = getenv('ZYPAY_DIRECTORY_BITS');
+        if ($raw === false || $raw === '') return $bits = 0;
+        check(ctype_digit($raw) && (int)$raw <= 16, 503);
+        $bits = (int)$raw;
+    }
+    return $bits;
+}
+
+function directorySuffix(string $id, int $flip = 0): string
+{
+    $bits = directoryBits();
+    if (!$bits) return '';
+    $group = (hexdec(substr($id,-4)) & ((1 << $bits) - 1)) ^ $flip;
+    return sprintf('-%04x', $group);
+}
+
+function presenceSegment(string $id): string
+{
+    return 'peers-' . partition($id) . directorySuffix($id);
+}
+
 function partition(string $id): int
 {
     return intdiv(hexdec(substr($id, 0, 2)), 256 / PARTITIONS);
 }
 
-function present(string $id, int $now): bool
+function activeCard(string $id, int $now): ?array
 {
-    $peers = segment('peers-' . partition($id));
-    return ($peers[$id]['seen'] ?? 0) > $now - PRESENCE_MS;
+    $entry = segment(presenceSegment($id))[$id] ?? null;
+    return ($entry['seen'] ?? 0) > $now - PRESENCE_MS ? $entry['card'] : null;
 }
 
 function registerNode(array $card, string $session, int $now, string $group): void
 {
     $id = $card['id'];
-    if (!present($id, $now)) checkSource($group, $now, $id);
-    segment('peers-' . partition($id), function (&$peers) use ($id, $card, $session, $now) {
+    segment(presenceSegment($id), function (&$peers) use ($id, $card, $session, $now, $group) {
         $peers = array_filter($peers, fn($p) => $p['seen'] > $now - PRESENCE_MS);
         check(isset($peers[$id]) || count($peers) < 256, 503);
         $old = $peers[$id] ?? null;
+        if (!$old) checkSource($group, $now, $id);
+        if ($old && ($old['seen'] > $now || $old['card']['at'] > $card['at'])) return;
         $updated = $old && $old['card'] === $card ? $old['updated'] : $now;
         $peers[$id] = ['card' => $card, 'session' => $session, 'seen' => $now, 'updated' => $updated];
     });
@@ -138,7 +248,7 @@ function directoryPage(string $self, string $after, int $since, int $now): array
     $cards = $ids = [];
     $last = null;
     for ($i = $after === '' ? 0 : partition($after); $i < PARTITIONS; ++$i) {
-        $peers = segment('peers-' . $i);
+        $peers = segment('peers-' . $i . directorySuffix($self));
         ksort($peers, SORT_STRING);
         foreach ($peers as $id => $entry) {
             if ($id === $self || strcmp($id, $after) <= 0 || $entry['seen'] <= $now - PRESENCE_MS) continue;
@@ -150,11 +260,34 @@ function directoryPage(string $self, string $after, int $since, int $now): array
     return ['ids' => $ids, 'peers' => $cards, 'next' => null];
 }
 
+// Cada um dos primeiros B participantes liga-se ao de mesma posição no
+// grupo que difere pelo bit dessa posição. Uma única ponte extra por nó.
+function directoryBridge(string $id, array $ids, int $now): ?array
+{
+    $bits = directoryBits();
+    if (!$bits) return null;
+    $rank = 0;
+    foreach ($ids as $other) {
+        if (strcmp($other,$id) >= 0) break;
+        if (++$rank >= $bits) return null;
+    }
+    $suffix = directorySuffix($id,1 << $rank);
+    for ($i = 0; $i < PARTITIONS; ++$i) {
+        $rows = segment('peers-' . $i . $suffix);
+        ksort($rows,SORT_STRING);
+        foreach ($rows as $row) {
+            if ($row['seen'] <= $now - PRESENCE_MS) continue;
+            if ($rank-- === 0) return $row['card'];
+        }
+    }
+    return null;
+}
+
 // Cada caixa é isolada por destino. Só se grava quando há movimento ou expiração.
 function mailbox(string $to, callable $fn, bool $write = false): void
 {
     $now = (int) floor(microtime(true) * 1000);
-    $name = 'box-' . substr($to, 0, 3);
+    $name = 'box-' . substr($to, 0, 3) . directorySuffix($to);
     if (!$write && !is_file(storageRoot() . $name . '.json')) {
         $empty = ['signals' => [], 'messages' => []];
         $fn($empty);

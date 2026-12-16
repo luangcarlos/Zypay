@@ -16,6 +16,11 @@ export class Network {
     this.id = this.identity.id;
     this.logs = store.logs;
     this.cards = new Map(store.nodes.map(card => [card.id, card]));
+    // O histórico inteiro continua consultável. Só presenças recentes entram
+    // no cálculo recorrente da malha.
+    this.recent = new Set(store.nodes.filter(fresh).map(card=>card.id));
+    this.registered=store.nodeCount ?? this.cards.size;
+    store.nodes=[];
     this.boots = new Set(store.boots.filter(url => trustedEndpoint(url, store.manual)));
     // Histórico para descoberta. O envio de dados ainda exige uma prova de serviço recente.
     this.verified = new Set((store.verified || []).filter(url => this.boots.has(url)));
@@ -52,8 +57,11 @@ export class Network {
           if (this.bootstrap.state === 'offline' && this.bootstrap.enabled) this.announce(card);
         }).catch(() => {});
       }
-      this.reconcile();
-      this.sessions.tick(now);
+      const active=this.activeIds();
+      this.trimHistory();
+      const plan=this.plan(active);
+      this.reconcile(plan);
+      this.sessions.tick(now,active,plan);
     }, 2000);
   }
 
@@ -80,18 +88,44 @@ export class Network {
     const active = [];
     const { state, url, roster = new Set(), collecting = new Set(), complete } = this.bootstrap;
     const windowMs = Math.max(40000, 25000 + Math.ceil(roster.size / 128) * 10000);
-    for (const card of this.cards.values()) {
+    const now=Date.now();
+    for (const id of this.recent) {
+      const card=this.cards.get(id);
+      if (!card || (!this.links.get(id)?.ready && card.at < now-windowMs)) {
+        this.recent.delete(id);
+        continue;
+      }
       if (!Number.isInteger(card.work) || this.quality.blocked(card.id) ||
           (!this.boots.has(card.via) && !trustedEndpoint(card.via, this.bootstrap.manual))) continue;
       // A saída confirmada pelo bootstrap local dispensa aguardar a expiração do anúncio.
       const local = state === 'online' && complete && card.via === url;
-      const listed = roster.has(card.id) || collecting.has(card.id);
+      const listed = roster.has(card.id) || collecting.has(card.id) ||
+        this.bootstrap.bridge===id || (this.priority?.id===id && this.priority.until>now);
       // A presença de um mesmo nó pode chegar em outra página do ciclo atual.
-      if (this.links.get(card.id)?.ready || (local ? listed && card.at > Date.now() - windowMs : fresh(card))) {
+      if (this.links.get(card.id)?.ready || (local ? listed && card.at > now - windowMs : fresh(card))) {
         active.push(card.id);
       }
     }
     return active;
+  }
+
+  // A janela de memória pode ser reduzida sem apagar nenhum registro do IndexedDB.
+  trimHistory() {
+    if (this.cards.size<=4096+this.recent.size+256) return;
+    const pinned=new Set([...this.links.keys(),...this.sessions.rows.keys(),this.priority?.id,
+      ...[...this.messages.outbox.values()].map(item=>item.to)]);
+    for (const id of this.cards.keys()) {
+      if (!this.recent.has(id) && !pinned.has(id)) this.cards.delete(id);
+      if (this.cards.size<=4096+this.recent.size) break;
+    }
+  }
+
+  async knownCard(id) {
+    if (!/^[a-f0-9]{64}$/.test(id) || this.closed) return;
+    if (this.cards.has(id) || this.cards.size===this.registered) return this.cards.get(id);
+    const card=await this.store.storedNode(id);
+    if (!this.closed && card?.id===id && !this.cards.has(id)) this.cards.set(id,card);
+    return this.cards.get(id);
   }
 
   get state() {
@@ -100,7 +134,7 @@ export class Network {
       .slice(0,MAX_LINKS-connected.length);
     return {
       id: this.id, host: this.bootstrap.url, preferred: this.bootstrap.preferred, status: this.bootstrap.state, enabled: this.bootstrap.enabled,
-      bootstraps: [...this.boots], manual:[...this.bootstrap.manual], registered: this.cards.size, slots: this.links.size,
+      bootstraps: [...this.boots], manual:[...this.bootstrap.manual], registered: this.registered, slots: this.links.size,
       active: this.activeIds(), connected, assisted, onlinePeers:[...connected,...assisted],
       checkedBootstraps: [...this.bootstrap.checked].filter(([, until]) => until > Date.now()).map(([url]) => url),
       pending: this.messages.outbox.size,
@@ -121,9 +155,10 @@ export class Network {
 
   command(action, url) {
     if (action === 'preferPeer') {
-      if (!this.cards.has(url) || !this.bootstrap.enabled || this.closed) return;
+      if (!/^[0-9a-f]{64}$/.test(url) || url===this.id || !this.bootstrap.enabled || this.closed) return;
       this.priority = { id: url, until: Date.now() + 90000 };
-      this.reserve(url, this.plan().preferred)?.negotiate();
+      if (fresh(this.cards.get(url))) this.reserve(url, this.plan().preferred)?.negotiate();
+      else this.locate(url).then(()=>this.reconcile()).catch(()=>{});
       return;
     }
     if (action === 'clear') {
@@ -191,6 +226,21 @@ export class Network {
     this.broadcast({ type: 'directory', cards: [], boots: [url] }, source);
   }
 
+  // Consulta pontual de uma contraparte, sem baixar o diretório de outro grupo.
+  async locate(id) {
+    const b=this.bootstrap;
+    if (this.closed || b.state!=='online' || !this.card || !/^[a-f0-9]{64}$/.test(id) || id===this.id) return;
+    if (this.lookup?.id===id && this.lookup.session===b.session) return this.lookup.pending;
+    const session=b.session;
+    const pending=b.request(b.url,'directory',{find:id},b.controller.signal).then(async ({found})=>{
+      if (this.closed || session!==b.session || found?.id!==id || found.via!==b.url) return;
+      await this.learn([found]);
+      return this.cards.get(id);
+    }).finally(()=>{ if (this.lookup?.pending===pending) this.lookup=null; });
+    this.lookup={id,session,pending};
+    return pending;
+  }
+
   async contact(via) {
     if (this.card?.via === via && Date.now() - this.card.at < 12000) return this.card;
     return advertise(this.identity, via);
@@ -215,15 +265,20 @@ export class Network {
         if (source) source.violation();
         continue;
       }
+      if (!this.cards.has(card.id) && this.cards.size<this.registered) await this.knownCard(card.id);
+      if (this.closed) return;
       const old = this.cards.get(card.id);
       if (old && (old.at >= card.at || old.dh !== card.dh)) continue;
+      if (!old) this.registered++;
       this.cards.set(card.id, card);
+      if (fresh(card)) this.recent.add(card.id);
       if (!old || old.via !== card.via || !fresh(old)) changed = true;
       // A atividade expira em memória. O registro permanente não precisa de escrita a cada pulso.
       if (!old || !Number.isInteger(old.work) || old.via !== card.via) this.save('nodes', card.id, card);
       this.rememberBoot(card.via, source);
       // Evitar inundar toda a malha com cada renovação de presença do mesmo servidor.
-      if ((!old || old.via !== card.via || card.via !== this.bootstrap.url || this.bootstrap.state !== 'online') &&
+      if (!(this.bootstrap.grouped && card.via===this.bootstrap.url && source) &&
+          (!old || old.via !== card.via || card.via !== this.bootstrap.url || this.bootstrap.state !== 'online') &&
           this.verified.has(card.via)) updates.push(card);
     }
     if (!updates.length && !changed) return;
@@ -252,10 +307,12 @@ export class Network {
     this.timer = setTimeout(() => this.reconcile(), 180);
   }
 
-  plan() {
-    const plan = targets(this.id, [...new Set([...this.activeIds(), ...this.links.keys()])]);
-    if (this.priority?.until > Date.now()) {
-      const id = this.priority.id;
+  plan(active=this.activeIds()) {
+    const members=new Set([...active,...this.links.keys()]);
+    const {bridge}=this.bootstrap;
+    const cross=bridge && members.delete(bridge);
+    const plan = targets(this.id, members);
+    const prefer=id=>{
       if (!plan.preferred.has(id) && plan.preferred.size >= MAX_LINKS) {
         const other = [...plan.preferred].at(-1);
         plan.preferred.delete(other);
@@ -263,7 +320,9 @@ export class Network {
       }
       plan.preferred.add(id);
       plan.reserve.delete(id);
-    }
+    };
+    if (cross) prefer(bridge);
+    if (this.priority?.until > Date.now() && this.cards.has(this.priority.id)) prefer(this.priority.id);
     return plan;
   }
 
@@ -291,9 +350,9 @@ export class Network {
     return link;
   }
 
-  reconcile() {
+  reconcile(existing) {
     if (this.closed || !this.rtcAvailable || !this.card || !this.bootstrap.enabled) return;
-    const { preferred, reserve } = this.plan();
+    const { preferred, reserve } = existing || this.plan();
     // O menor ID inicia primeiro. Se a oferta nunca chegar, o outro lado
     // também pode abrir a negociação, mesmo numa rede de apenas dois nós.
     const now=Date.now();

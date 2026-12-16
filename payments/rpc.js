@@ -1,6 +1,7 @@
 import { check } from './rules.js';
+import { readJSON } from './response.js';
 
-export const endpoints = ['https://forno.celo.org','https://celo.drpc.org','https://celo-rpc.publicnode.com'];
+export const endpoints = Object.freeze(['https://forno.celo.org','https://celo.drpc.org','https://celo-rpc.publicnode.com']);
 const unavailable = 'Sem concordância de dois servidores RPC da Celo. Tente novamente.';
 async function call(url,method,params) {
   const id=crypto.randomUUID();
@@ -8,7 +9,7 @@ async function call(url,method,params) {
     credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(8500),
     body:JSON.stringify({jsonrpc:'2.0',id,method,params})});
   check(response.ok);
-  const data=await response.json();
+  const data=await readJSON(response,method==='eth_getBlockByNumber'?2097152:524288);
   check(data.id===id && !data.error && Object.hasOwn(data,'result'));
   return data.result;
 }
@@ -26,6 +27,8 @@ function fingerprint(method,r) {
 }
 const variable=new Set(['eth_blockNumber','eth_gasPrice','eth_maxPriorityFeePerGas','eth_estimateGas']);
 export async function quorum(urls,method,...params) {
+  urls=[...new Map(urls.map(url=>[new URL(url).origin,url])).values()];
+  check(urls.length>=2,unavailable);
   const responses=await Promise.allSettled(urls.map(url=>call(url,method,params)));
   const values=responses.filter(r=>r.status==='fulfilled').map(r=>r.value);
   if (variable.has(method)) {
@@ -39,7 +42,8 @@ export async function quorum(urls,method,...params) {
   }
   const seen=new Set();
   for (const result of values) {
-    const key=fingerprint(method,result);
+    let key;
+    try {key=fingerprint(method,result);} catch {continue;}
     if (seen.has(key)) return result;
     seen.add(key);
   }

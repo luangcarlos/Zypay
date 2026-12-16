@@ -81,6 +81,10 @@ try {
   await post(await relay(envelope));
   const inbox = await post(await sync(b, cardB));
   assert.equal(inbox.messages.length, 1);
+  const quick = await post(await signedRequest(b,url,{action:'sync',session,card:cardB,inboxOnly:true}));
+  assert.equal(quick.inboxOnly,true);
+  assert.ok(!('peers' in quick) && !('ids' in quick));
+  assert.deepEqual(quick.messages,inbox.messages);
   assert.deepEqual(inbox.messages[0].packet, envelope);
   assert.deepEqual(inbox.signals, []);
   const messageAcks = [inbox.messages[0].token];

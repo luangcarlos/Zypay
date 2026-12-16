@@ -8,7 +8,7 @@ function apiCall(array $req, int $now): never
     $op=$req['op']??null;
     check(validId($cap) && in_array($op,['submit','poll','reply','result'],true));
     $item=$req['item']??[];
-    $id=$item['id']??$req['id']??'';
+    $id=$op==='poll'?'':($item['id']??$req['id']??'');
     if ($op!=='poll') check(is_string($id) && preg_match('/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/D',$id)===1);
     if ($op==='submit'||$op==='reply') {
         check(is_array($item) && count($item)===4 && isset($item['id']) && is_int($item['at']??null)
@@ -38,7 +38,8 @@ function apiCall(array $req, int $now): never
             }
         } elseif ($op==='reply') {
             check($entry && $entry['request']['at']===$item['at'],409);
-            $rows[$slot][$id]['reply']??=$item;
+            if (isset($entry['reply'])) {check($entry['reply']===$item,409);return;}
+            $rows[$slot][$id]['reply']=$item;
         } else {
             $result=$entry['reply']??null;
         }

@@ -36,12 +36,12 @@ export class Sessions {
     if (row) row.drain = Date.now()+10000;
   }
 
-  tick(now = Date.now()) {
+  tick(now = Date.now(), ids, plan) {
     const n = this.node, b = n.bootstrap;
     if (n.closed || !b.enabled || b.state !== 'online' || !b.complete) return this.clear();
-    const active = new Set(n.activeIds());
+    const active = new Set(ids || n.activeIds());
     const remaining = MAX_LINKS - [...n.links.values()].filter(link => link.ready).length;
-    const selected = new Set([...n.plan().preferred].filter(id => active.has(id) &&
+    const selected = new Set([...(plan || n.plan(active)).preferred].filter(id => active.has(id) &&
       !n.links.get(id)?.ready && n.cards.get(id)?.via === b.url).slice(0, remaining));
     let changed = false;
     for (const [id,row] of this.rows) {
@@ -101,9 +101,14 @@ export class Sessions {
       const reply = {kind:'hello-ack',id:body.id,sid:row.local,for:body.sid,key};
       reply.proof=await signSession(n.identity,peer,body,reply);
       // Troca limitada de registros já verificados, sem credenciais nem ordens.
-      const cards = [...n.cards.values()].filter(c=>c.id!==id && n.verified.has(c.via));
+      // Uma janela por vizinho, sem percorrer o histórico todo a cada pulso.
+      row.directory??=n.cards.values();
+      for (let i=0;i<16;i++) {
+        const {done,value}=row.directory.next();
+        if (done) {row.directory=n.cards.values();break;}
+        if (value.id!==id && n.verified.has(value.via)) {reply.card=value;break;}
+      }
       const boots = [...n.verified];
-      if (cards.length) reply.card = cards[row.cursor % cards.length];
       if (boots.length) reply.boot = boots[row.cursor % boots.length];
       row.cursor++;
       if (!await this.post(id,row,reply) || !this.current(id,row)) return;

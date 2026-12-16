@@ -191,21 +191,33 @@ export class Link {
     catch { return false; }
   }
 
-  // Envia inclusive os registros históricos quando um link abre. Paginação evita
-  // pacotes grandes e permite escoar o buffer antes de continuar.
+  // Transmissão incremental. Pares no mesmo diretório já recebem as presenças
+  // atuais do PHP. Não duplicar a lista inteira a cada canal novo.
   async snapshot() {
-    const cards = [this.node.card, ...this.node.cards.values()].filter(card =>
-      card && Number.isInteger(card.work) && this.node.verified.has(card.via));
-    const boots = [...this.node.verified];
-    let batches = 0;
-    while (this.current() && (cards.length || boots.length)) {
-      if (!this.send({ type: 'directory', cards: cards.slice(-16), boots: boots.slice(-16) })) {
+    const n=this.node, b=n.bootstrap, boots=[...n.verified], cards=[];
+    if (n.card && n.verified.has(n.card.via)) cards.push(n.card);
+    const cursor=n.cards.values();
+    let batches=0,left=n.cards.size;
+    while (this.current() && (left || cards.length || boots.length)) {
+      for (let scanned=0;left && cards.length<16 && scanned<256;scanned++) {
+        const {value:card,done}=cursor.next();
+        if (done) {left=0;break;}
+        left--;
+        if (card.id===this.id || !Number.isInteger(card.work) || !n.verified.has(card.via)) continue;
+        if (b.complete && card.via===b.url && (b.grouped || b.roster.has(card.id)) && n.cards.get(this.id)?.via===b.url) continue;
+        cards.push(card);
+      }
+      if (!cards.length && !boots.length) {
+        await new Promise(resolve=>setTimeout(resolve,10));
+        continue;
+      }
+      if (!this.send({ type: 'directory', cards, boots: boots.slice(-16) })) {
         await new Promise(resolve => setTimeout(resolve, 500));
         continue;
       }
-      cards.splice(-16);
+      cards.length=0;
       boots.splice(-16);
-      if (++batches % 8 === 0) await new Promise(resolve => setTimeout(resolve, 350));
+      if (++batches>=4) await new Promise(resolve => setTimeout(resolve, 500));
     }
   }
 

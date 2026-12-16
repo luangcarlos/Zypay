@@ -6,12 +6,13 @@ Aplicativo P2P de pagamentos, recebimentos e mercado de USDC na rede Celo. A int
 
 ## Instalação
 
-- [Aplicativo completo](downloads/Zypay.zip) e [bootstrap independente](downloads/Zypay-bootstrap.zip). Para instalar somente o servidor, siga [BOOTSTRAP.md](BOOTSTRAP.md).
+- [Aplicativo completo](downloads/Zypay.zip), [bootstrap independente](downloads/Zypay-bootstrap.zip) e [API independente](downloads/Zypay-api.zip). Consulte [BOOTSTRAP.md](BOOTSTRAP.md) e [API.md](API.md).
 - Para o aplicativo, extraia a distribuição em uma origem HTTPS exclusiva. PHP 8.1 ou superior, OpenSSL, cURL e diretório temporário privado com escrita. Sirva `index.php` como página inicial. Mantenha os caminhos das subpastas, o conteúdo original dos arquivos e as licenças. Não exponha a pasta de trabalho Git, arquivos de configuração privada nem backups.
-- Em Apache, habilite cabeçalhos, tipos MIME e as diretivas do arquivo `.htaccess` ou configure as mesmas proteções no servidor. Em outros servidores, mapeie também `.mjs` para JavaScript e `.webmanifest` para `application/manifest+json`. Uma instalação extraída do ZIP usa o link para o código no GitHub se o Apache tiver mod_rewrite e o próprio ZIP não estiver presente. Para oferecer ambos os downloads localmente, copie os dois ZIPs para `downloads/`.
+- O arquivo `.htaccess` não depende de domínio ou caminho. Em Apache, permita DirectoryIndex, tipos MIME, cabeçalhos e reescrita. Se a hospedagem ignorar esse arquivo, configure os mesmos recursos no servidor. Sirva `.js` como JavaScript e `.webmanifest` como application/manifest+json. Desative a transformação automática de HTML, imagens e scripts. Limpe o cache de entrega após atualizar todos os arquivos juntos, sem apagar os dados locais da carteira.
+- O ZIP completo inclui os pacotes menores. Para oferecer o próprio ZIP completo sem redirecionar para o GitHub, coloque uma cópia de `Zypay.zip` em `downloads/`.
 - Para experimentar em localhost, execute `php -S 127.0.0.1:8080` na pasta extraída e abra `http://127.0.0.1:8080/`. O servidor embutido é apenas para desenvolvimento. Use um navegador atualizado com Web Crypto, Web Locks, IndexedDB e WebRTC.
 - A primeira conexão tenta https://app.zypay.com.br/p2p/bootstrap.php e registra automaticamente o bootstrap da instalação como alternativa. No painel P2P, você pode editar a preferência da rede e escolher separadamente o servidor autorizado a acessar o Asaas.
-- Após entrar, abra o menu lateral e escolha **Instalar aplicativo**. Apenas a interface verificada fica disponível offline. O navegador pode suspender a execução em segundo plano. Faça e valide um backup antes de limpar dados, trocar de domínio ou desinstalar o aplicativo.
+- Após entrar, abra o menu lateral e escolha **Instalar aplicativo**. O saldo fica oculto inicialmente. A escolha de exibi-lo e a última consulta ficam cifradas por carteira no navegador. Sem conexão, os valores salvos servem apenas para consulta. O navegador pode suspender a execução em segundo plano. Faça e valide um backup antes de limpar dados, trocar de domínio ou desinstalar o aplicativo.
 
 ## Documentação
 

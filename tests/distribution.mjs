@@ -14,10 +14,12 @@ const load=async file=>{
   if (file==='' || file.endsWith('.html') || file==='index.php') {
     assert.equal(response.headers.get('x-frame-options'),'DENY',file);
     assert.match(response.headers.get('content-security-policy'),/frame-ancestors 'none'/,file);
-    assert.equal(response.headers.get('cache-control'),'no-store',file);
+    assert.match(response.headers.get('cache-control'),/no-store/,file);
   }
   if (file.endsWith('.js') || file.endsWith('.mjs'))
     assert.match(response.headers.get('content-type'),/^(text|application)\/javascript/i,file);
+  if (!file.endsWith('.php') || file==='index.php')
+    assert.match(response.headers.get('cache-control'),/no-transform/,file);
   return Buffer.from(await response.arrayBuffer());
 };
 const raw=await load('p2p/release.json');

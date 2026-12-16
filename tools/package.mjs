@@ -23,7 +23,10 @@ const runtime=[...Object.keys(files),...originals,release,'.htaccess','README.md
   'API.md','CONTAS.md','INTEGRACOES.md','PAGAMENTOS.md','P2P.md',
   'auth/vendor/hash-wasm.LICENSE','auth/vendor/hashes/LICENSE','auth/vendor/secp256k1/LICENSE',
   'payments/vendor/jsqr/LICENSE','payments/vendor/qrcode-generator/LICENSE'];
-const minimal=['BOOTSTRAP.md',release,'p2p/bootstrap.php','p2p/files.php','p2p/api.php'];
+const shared=['.htaccess','p2p/http.php','p2p/files.php','p2p/api.php'];
+const minimal=[...shared,'BOOTSTRAP.md',release,'p2p/bootstrap.php'];
+const apiOnly=[...shared,'API.md','api/index.php','api/client.js','api/Client.php'];
+if (hash(readFileSync('icon.png'))!==files['pwa/icon-192.png']) throw Error('Ícone da aplicação divergente');
 const dir=mkdtempSync(join(tmpdir(),'zy-pack-'));
 const git=(...args)=>execFileSync('git',args,{encoding:'utf8',windowsHide:true,
   env:{...process.env,GIT_INDEX_FILE:join(dir,'index')}});
@@ -38,6 +41,8 @@ try {
   mkdirSync('downloads',{recursive:true});
   console.log('Versão',id);
   const boot='downloads/Zypay-bootstrap.zip';
+  const api='downloads/Zypay-api.zip';
   archive(boot,minimal);
-  archive('downloads/Zypay.zip',[...runtime,boot]);
+  archive(api,apiOnly);
+  archive('downloads/Zypay.zip',[...runtime,'icon.png',boot,api]);
 } finally {rmSync(dir,{recursive:true,force:true});}

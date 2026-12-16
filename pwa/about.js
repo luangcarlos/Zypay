@@ -19,6 +19,7 @@ export function about() {
     <a class="secondary" href="${repo}" target="_blank" rel="noopener noreferrer">Ver repositório no GitHub</a>
     <a class="secondary" href="./downloads/Zypay.zip" download>Baixar Zypay completo</a>
     <a class="secondary" href="./downloads/Zypay-bootstrap.zip" download>Baixar somente o bootstrap</a>
+    <a class="secondary" href="./downloads/Zypay-api.zip" download>Baixar somente a API</a>
   </article>
   <details class="panel about-content" id="termos">
     <summary>Termos de uso</summary>

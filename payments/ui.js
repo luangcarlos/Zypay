@@ -6,7 +6,7 @@ import {invoiceBRL,exchange,currentPrice,paired,centsFor} from './prices.js';
 import { policy } from './reputation.js';
 import { elevated,pixLimit } from './risk.js';
 import { suspiciousVotes } from './witnesses.js';
-import qrcode from './vendor/qrcode-generator/qrcode.mjs';
+import qrcode from './vendor/qrcode-generator/qrcode.js';
 
 const $ = id=>document.getElementById(id);
 const esc = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');

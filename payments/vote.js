@@ -1,4 +1,5 @@
 import { sendPeer } from '../p2p/app.js';
+import { readJSON } from './response.js';
 import { signingContext } from '../p2p/store.js';
 import { proofValid } from '../p2p/protocol.js';
 import { endpoint, trustedEndpoint } from '../p2p/bootstrap.js';
@@ -13,8 +14,8 @@ const pending=new Map(), last=new Map();
 const limit=5000;
 const valid=b=>peer(b?.release) && address(b.commission);
 const challengeFor=(id,client,provider,tag)=>digest([protocol,id,client,provider,tag]);
-async function incoming({from,route,payload:p}) {
-  if (!['direct','assisted'].includes(route) || p?.protocol!==protocol || !uuid(p.id) || !peer(p.challenge)) return;
+async function incoming({from,route,live,payload:p}) {
+  if (live!==true || !['direct','assisted'].includes(route) || p?.protocol!==protocol || !uuid(p.id) || !peer(p.challenge)) return;
   if (p.vote) {
     const finish=pending.get(from+p.challenge);
     if (p.vote.data?.node===from) finish?.(p.vote);
@@ -52,7 +53,7 @@ async function bootstrap(url,challenge) {
       cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(limit),
       body:JSON.stringify({probe,challenge})});
     if (!r.ok) return;
-    const b=await r.json();
+    const b=await readJSON(r,4096);
     if (b.service==='zypay2-p2p-v2' && b.probe===probe && b.challenge===challenge && b.endpoint===url && valid(b))
       return {who:new URL(url).origin,role:'bootstrap',commission:b.commission,release:b.release};
   } catch {}

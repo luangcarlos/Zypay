@@ -76,7 +76,11 @@ export class Messages {
   }
 
   async send(to, body) {
-    const n = this.node, peer = n.cards.get(to);
+    const n = this.node;
+    let peer=n.cards.get(to) || await n.knownCard(to);
+    if (n.priority?.id===to && n.priority.until>Date.now() && (!peer || peer.at<Date.now()-40000)) {
+      peer=await n.locate(to).catch(()=>null) || peer;
+    }
     if (!peer || n.closed || !n.card) throw Error('Nó desconhecido ou rede indisponível.');
     if (this.outbox.size >= 128 || this.pending.size >= 32) throw Error('Muitos envios pendentes.');
     const id = crypto.randomUUID();
@@ -102,7 +106,6 @@ export class Messages {
 
   async attempt(item, body) {
     const n = this.node, { id, to } = item;
-    const peer = n.cards.get(to);
     const task = { to };
     this.pending.set(id, task);
     const waiting = () => !n.closed && !task.receipt;
@@ -112,6 +115,8 @@ export class Messages {
       task.wake = () => { clearTimeout(timer); resolve(); };
     });
     try {
+      const peer=n.cards.get(to) || await n.knownCard(to);
+      if (!peer || n.closed) throw Error('Nó não encontrado.');
       if (body) {
         item.cipher = await crypto.subtle.encrypt(localCipher(item), n.store.outboxKey, encode(body));
         if (this.outbox.size >= 128) throw Error('Fila cheia.');
@@ -176,7 +181,7 @@ export class Messages {
       const key=peer.id+':'+body.id;
       if (this.received.has(key) || this.received.size>=32768) return;
       this.received.set(key,{expires:Date.now()+90000});
-      this.notify({from:peer.id,id:body.id,route:'assisted',payload:jsonPayload(body.payload)});
+      this.notify({from:peer.id,id:body.id,route:'assisted',live:true,payload:jsonPayload(body.payload)});
       return;
     }
     if (body.kind === 'hello' || body.kind === 'hello-ack') {
@@ -197,11 +202,11 @@ export class Messages {
     }
 
     if (body.kind === 'direct') {
-      if (!source?.ready || source.id !== peer.id || ttl !== 0) return;
+      if (!source?.ready || source.id !== peer.id || n.links.get(peer.id)!==source || ttl !== 0) return;
       const key = peer.id + ':' + body.id;
       if (this.received.has(key) || this.received.size >= 32768) return;
       this.received.set(key, { expires: Date.now() + 90000 });
-      this.notify({ from: peer.id, id: body.id, route: 'direct', payload: jsonPayload(body.payload) });
+      this.notify({ from: peer.id, id: body.id, route: 'direct', live:true, payload: jsonPayload(body.payload) });
       return;
     }
     const test = body.kind === 'test' && uuid(body.token);
@@ -225,7 +230,7 @@ export class Messages {
       }
       n.log('Recebido de ' + peer.id.slice(0, 12) + ' via ' + routes[route] +
         (test ? ' • ZYPAY-TEST-' + body.token : '.'));
-      if (!test) this.notify({ from: peer.id, id: body.id, route, payload });
+      if (!test) this.notify({ from: peer.id, id: body.id, route, live:false, payload });
     } else await record.saved;
     // Se o primeiro recibo se perdeu, confirmar novamente sem entregar duas vezes.
     if (record.lastRoute === route && Date.now() - record.replied < 1000) return;

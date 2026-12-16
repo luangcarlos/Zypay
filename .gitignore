@@ -20,3 +20,4 @@ Thumbs.db
 downloads/*.zip
 !downloads/Zypay.zip
 !downloads/Zypay-bootstrap.zip
+!downloads/Zypay-api.zip

@@ -1,6 +1,16 @@
 import { accessStore } from '../integrations/store.js';
 import { asaasAvailable, asaasRequest } from '../p2p/app.js';
 import { check, digest, pixCode, units, valid } from './rules.js';
+import { readJSON } from './response.js';
+
+// A instituição informa reais com no máximo duas casas. Nunca arredondar
+// uma resposta divergente para coincidir com o valor da ordem.
+function exactCents(value,allowDebit=false) {
+  if (typeof value!=='number' && typeof value!=='string') return null;
+  const text=String(value);
+  if (!/^-?\d{1,12}(?:\.\d{1,2})?$/.test(text) || (!allowDebit && text.startsWith('-'))) return null;
+  try {return units(text.replace(/^-/,''),2);} catch {return null;}
+}
 
 const opts = () => ({credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',
   redirect:'error',signal:AbortSignal.timeout(16000)});
@@ -12,7 +22,7 @@ async function forward({bootstrap,token}, pix,owner) {
   // Um POST financeiro ambíguo não deve ser repetido.
   try {
     const reply=await fetch(bootstrap,{...opts(),method:'POST',headers:{'Content-Type':'application/json'},body:request.body});
-    const response=reply.ok && await reply.json();
+    const response=reply.ok && await readJSON(reply,65536);
     if (response?.ok && response.service==='asaas' && response.nonce===request.nonce && response.pix) return response.pix;
   } catch {}
   throw Error(unavailable);
@@ -24,7 +34,7 @@ async function woovi(token,path,body) {
     ...opts(),headers,method:body?'POST':'GET',body:body && JSON.stringify(body)
   });
   check(response.ok,unavailable);
-  const data = await response.json();
+  const data = await readJSON(response,1048576);
   check(!data.error && !data.errors?.length,unavailable);
   return data;
 }
@@ -47,7 +57,7 @@ export async function bank(owner, expected) {
     id, binding,
     async funds(cents) {
       const amount = w ? (await call('account')).accounts?.find(a => a.isDefault)?.balance?.available :
-        Math.round((await api('balance')).balance * 100);
+        exactCents((await api('balance')).balance);
       check(valid(amount) && amount >= cents,'Saldo PIX indisponível ou insuficiente.');
     },
     async decode(code, cents) {
@@ -81,7 +91,8 @@ export async function bank(owner, expected) {
       const ref = (await api('keys')).data?.find(k => k.status === 'ACTIVE')?.key;
       check(ref,'O Asaas precisa de uma chave PIX ativa.');
       const charge = await api('create',{ref,cents});
-      check(charge.id && charge.payload,unavailable);
+      check(typeof charge.id==='string' && charge.id.length>0 && charge.id.length<=128 &&
+        typeof charge.payload==='string' && charge.payload.length>0,unavailable);
       return {ref:charge.id,code:charge.payload.startsWith('000201') ? charge.payload : atob(charge.payload)};
     },
     async received(ref,cents) {
@@ -90,7 +101,7 @@ export async function bank(owner, expected) {
         return charge?.correlationID === ref && charge.status === 'COMPLETED' && charge.value === cents;
       }
       return (await api('charge',{ref})).data?.some(p => p.pixQrCodeId === ref &&
-        p.billingType === 'PIX' && p.status === 'RECEIVED' && Math.round(p.value*100) === cents);
+        p.billingType === 'PIX' && p.status === 'RECEIVED' && exactCents(p.value) === cents);
     },
     async pay(code,cents,correlationID,commitApproval) {
       if (w) {
@@ -118,7 +129,7 @@ export async function bank(owner, expected) {
           payment.status === 'CONFIRMED' && transaction?.value === cents) return transaction.endToEndId;
       } else {
         const tx = await api('payment',{ref});
-        if (tx.id === ref && Math.round(Math.abs(tx.value)*100) === cents && tx.status === 'DONE')
+        if (tx.id === ref && exactCents(tx.value,true) === cents && tx.status === 'DONE')
           return tx.endToEndIdentifier || tx.endToEndId;
       }
     }

@@ -20,6 +20,8 @@ function observe() {
           create:{id:'qr1',payload:'000201teste'},charge:{data:[{pixQrCodeId:'qr1',status:'RECEIVED',billingType:'PIX',value:10}]},
           pay:{id:'pagamento'},payment:{id:'pagamento',value:-10,status:'DONE',endToEndIdentifier:'E1234567890123456789012345678901'}
         }[req.pix.op];
+        if (window.wrongAmount && req.pix.op==='charge') pix.data[0].value=10.001;
+        if (window.wrongAmount && req.pix.op==='payment') pix.value=-9.999;
         return Response.json({service:'asaas',ok:true,nonce:req.nonce,pix});
       }
       if (req?.action === 'asaas-status') {
@@ -97,10 +99,24 @@ try {
   assert.deepEqual(await pix(a,503,'p.received("qr1",1000)'),{value:false,routes:[a]});
   assert.deepEqual(await pix(a,401,'p.received("qr1",1000)'),{value:false,routes:[a]});
   assert.deepEqual(await pix(a,0,'p.received("qr1",1001)'),{value:false,routes:[a]});
+  await t.run('window.wrongAmount=true');
+  assert.equal((await pix(a,0,'p.received("qr1",1000)')).value,false);
+  assert.ok(!(await pix(a,0,'p.paid("pagamento",1000)')).value);
+  await t.run('window.wrongAmount=false');
   assert.deepEqual(await pix(a,503,'p.pay("teste",1000,"teste")'),{value:false,routes:[a]});
   assert.deepEqual(await pix(a,0,'p.pay("teste",1000,"teste")'),{value:'pagamento',routes:[a]});
   assert.deepEqual(await pix(a,0,'p.paid("pagamento",1000)'),{value:'E1234567890123456789012345678901',routes:[a]});
   assert.equal(await market(),true);
+  assert.ok(await t.run(`(async()=>{
+    const {Engine}=await import('./payments/engine.js');
+    const check=Engine.prototype.checkPixReceipt;
+    const used={end:'E1234567890123456789012345678901'},order={};
+    const owner={state:{orders:[used,order]}};
+    check.call(owner,used,used.end);
+    try {check.call(owner,order,used.end);return false;} catch {}
+    check.call(owner,order,'E1234567890123456789012345678902');
+    return true;
+  })()`));
   console.log('OK rotas PIX do Asaas, saldo da cobrança, comprovante e nenhuma repetição após POST ambíguo');
   preferred.close();
   await until(async () => (await t.state()).host !== a, 'queda do preferido');

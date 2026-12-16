@@ -1,4 +1,5 @@
 import { asaasAvailable, asaasRequest } from '../p2p/app.js';
+import {readJSON} from '../payments/response.js';
 export const names = Object.freeze({ woovi: 'Woovi', asaas: 'Asaas', textbee: 'TextBee' });
 export const payments = ['woovi', 'asaas'];
 export const providerIds = [...payments, 'textbee'];
@@ -30,7 +31,7 @@ async function checkAsaas(url, token, options, signal, owner) {
       if (response.status === 429) return 'limit';
       if ([400, 401, 403].includes(response.status)) return 'denied';
       if (!response.ok) return 'bootstrap';
-      const data = await response.json();
+      const data = await readJSON(response,65536);
       if (data.service === 'asaas' && data.nonce === request.nonce && data.ok === true) return null;
     } catch {
       signal.throwIfAborted();
@@ -65,7 +66,7 @@ export async function check(id, config, signal,owner) {
     if ([400, 401, 403].includes(response.status)) return 'denied';
     if (response.status === 429) return 'limit';
     if (!response.ok) return 'unavailable';
-    const data = await response.json();
+    const data = await readJSON(response,1048576);
     if (!data || data.error || data.errors?.length) return 'invalid';
     if (id === 'woovi') {
       return data.company && typeof data.company === 'object' && !Array.isArray(data.company) &&

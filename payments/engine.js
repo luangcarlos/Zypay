@@ -348,6 +348,8 @@ export class Engine {
       check(pixCode(code).cents===1,'A instituição não aceitou o PIX de teste.');
       this.assert();
       charge = await provider.create(cents-1,id);
+      check(!this.state.orders.some(item=>[item.trial,item.ref].some(ref=>ref===charge.ref || ref===trial.ref)),
+        'A instituição reutilizou uma cobrança PIX.');
       check(charge.ref!==trial.ref && code!==charge.code && pixCode(charge.code).cents===cents-1,
         'A cobrança PIX não tem o valor combinado.');
       base.remainder=await digest(charge.code);
@@ -654,6 +656,7 @@ export class Engine {
       const ref = o.payout || (p.id==='woovi' && o.id);
       const end = ref && await p.paid(ref,d.cents);
       if (end) {
+        this.checkPixReceipt(o,end);
         o.end = end;
         await this.save();
       }
@@ -709,11 +712,17 @@ export class Engine {
     check(other.node===o.peer && other.other===this.me && other.id===o.id && typeof end==='string' &&
       (o.kind==='payPix' ? /^[A-Za-z0-9_-]{8,64}$/.test(end) : end==='') &&
       other.hash===await digest([o.tag,o.hashes,o.net,end]));
+    if (o.kind==='payPix') this.checkPixReceipt(o,end);
     o.end = end;
     const block = [signature,await this.receipt(o)];
     await validateBlock(block);
     check(await this.mesh.request(o.peer,o.id,'finish',{...ref,block})===true);
     await this.complete(o,block);
+  }
+  checkPixReceipt(o,end) {
+    check(typeof end==='string' && /^[A-Za-z0-9_-]{8,64}$/.test(end) &&
+      (!o.end || o.end===end) && !this.state.orders.some(item=>item!==o && item.end===end),
+      'Comprovante PIX inválido ou já vinculado a outra negociação.');
   }
   async reportFailure(o,description) {
     check(o?.peer && this.order(o.id)===o && !o.reportedAt,'Falha já registrada ou negociação indisponível.');

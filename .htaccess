@@ -1,29 +1,31 @@
+# Mesma configuração para a raiz, subdomínio e subdiretórios.
 <IfModule mod_dir.c>
-    DirectoryIndex index.php
+    DirectoryIndex index.php index.html
 </IfModule>
 <IfModule mod_mime.c>
-    AddType application/javascript .mjs
+    AddType application/javascript .js .mjs
     AddType application/manifest+json .webmanifest
+    AddType application/json .json
+    AddType application/octet-stream .bin
+    AddType application/zip .zip
 </IfModule>
 <IfModule mod_rewrite.c>
     RewriteEngine On
-    RewriteRule "(^|/)\.git(?:/|$)" - [F,L,NC]
-    # Uma instalação extraída do pacote não contém outra cópia de si própria.
+    RewriteRule "(^|/)\.(git|env|user\.ini)([./]|$)" - [F,L,NC]
     RewriteCond %{REQUEST_FILENAME} !-f
-    RewriteRule ^downloads/Zypay\.zip$ https://github.com/luangcarlos/Zypay/archive/refs/heads/main.zip [R=302,L]
+    RewriteRule ^downloads/Zypay\.zip$ https://github.com/luangcarlos/Zypay/raw/refs/heads/main/downloads/Zypay.zip [R=302,L]
 </IfModule>
-# As páginas do Zypay sempre abrem em uma janela própria.
 <IfModule mod_headers.c>
     Header always set X-Content-Type-Options "nosniff"
     Header always set Referrer-Policy "no-referrer"
-    <FilesMatch "(?i)^(index\.php|fraudes\.html)$">
+    <FilesMatch "(?i)^(index\.php|index\.html|fraudes\.html)$">
         Header always set Content-Security-Policy "frame-ancestors 'none'"
         Header always set X-Frame-Options "DENY"
         Header always set Cross-Origin-Opener-Policy "same-origin"
         Header always set Permissions-Policy "geolocation=(), microphone=(), camera=(self)"
-        Header always set Cache-Control "no-store"
+        Header always set Cache-Control "no-store, no-transform"
     </FilesMatch>
-    <FilesMatch "(?i)\.(m?js|json|webmanifest)$">
-        Header always set Cache-Control "no-cache"
+    <FilesMatch "(?i)\.(m?js|json|webmanifest|png|bin|css|zip)$">
+        Header always set Cache-Control "no-cache, no-transform"
     </FilesMatch>
 </IfModule>

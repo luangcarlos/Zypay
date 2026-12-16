@@ -2,40 +2,7 @@
 declare(strict_types=1);
 
 // Rendez-vous PHP. Presença, envelopes cifrados e verificação assinada do Asaas.
-ini_set('display_errors', '0');
-require_once __DIR__ . '/files.php';
-header('Content-Type: application/json; charset=utf-8');
-header('Cache-Control: no-store');
-header('X-Content-Type-Options: nosniff');
-header('Access-Control-Allow-Origin: *');
-header('Access-Control-Allow-Methods: POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type');
-header('Access-Control-Max-Age: 600');
-
-function reply(int $status, array $data = []): never
-{
-    http_response_code($status);
-    if ($status !== 204) echo json_encode(['v' => 1, 'ok' => $status === 200] + $data, JSON_UNESCAPED_SLASHES);
-    exit;
-}
-
-function check(bool $condition, int $code = 400): void
-{
-    if (!$condition) reply($code);
-}
-
-function validId(mixed $id): bool
-{
-    return is_string($id) && preg_match('/^[a-f0-9]{64}$/D', $id) === 1;
-}
-
-function binary(mixed $s, int $length): string
-{
-    check(is_string($s) && strlen($s) <= 128);
-    $bin = base64_decode($s, true);
-    check(is_string($bin) && strlen($bin) === $length && base64_encode($bin) === $s);
-    return $bin;
-}
+require_once __DIR__ . '/http.php';
 
 // Web Crypto transmite r || s, OpenSSL verifica em DER.
 function verifySignature(OpenSSLAsymmetricKey $key, string $text, mixed $sig): void
@@ -60,42 +27,17 @@ function publicKey(mixed $encoded): OpenSSLAsymmetricKey
     return $key;
 }
 
-$secure = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
-$host = strtolower($_SERVER['HTTP_HOST'] ?? '');
-// A terminação TLS externa exige configuração explícita da instalação.
-// O proxy deve substituir o cabeçalho que recebeu do cliente, nunca concatená-lo.
-if (!$secure && ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https') {
-    $proxy = $_SERVER['REMOTE_ADDR'] ?? '';
-    $proxies = array_map('trim', explode(',', (string)getenv('ZYPAY_TLS_PROXIES')));
-    $hosts = array_map('trim', explode(',', strtolower((string)getenv('ZYPAY_TLS_HOSTS'))));
-    $secure = $proxy !== '' && $host !== '' && in_array($proxy, $proxies, true)
-        && in_array($host, $hosts, true);
-}
-$local = in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true)
-    && preg_match('/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/D', $host);
-check($secure || $local, 403);
-if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') reply(204);
-check($_SERVER['REQUEST_METHOD'] === 'POST', 405);
-check(strtolower(trim(explode(';', $_SERVER['CONTENT_TYPE'] ?? '')[0])) === 'application/json', 415);
-check((int)($_SERVER['CONTENT_LENGTH'] ?? 0) <= 60000, 413);
-$now = (int)floor(microtime(true) * 1000);
-$url = ($secure ? 'https://' : 'http://') . $host . $_SERVER['REQUEST_URI'];
-$group = remoteGroup();
-checkSource($group, $now);
-$raw = file_get_contents('php://input', false, null, 0, 60001);
-check(is_string($raw) && strlen($raw) <= 60000, 413);
-$envelope = json_decode($raw, true, 8);
+[$envelope,$now,$url,$group] = readEnvelope();
 if (($envelope['zyApi']??null)===1) {
     require_once __DIR__ . '/api.php';
     apiCall($envelope,$now);
 }
-check(!defined('ZYPAY_API_ONLY'));
 if (is_string($envelope['probe'] ?? null) && preg_match('/^[a-f0-9-]{36}$/D', $envelope['probe'])) {
     if (isset($envelope['challenge'])) {
         check(is_string($envelope['challenge']) && preg_match('/^[a-f0-9]{64}$/D', $envelope['challenge']));
         $manifest = @file_get_contents(__DIR__ . '/release.json', false, null, 0, 65536);
         $files = json_decode($manifest ?: '{}', true)['files'] ?? [];
-        foreach (['bootstrap.php', 'files.php','api.php'] as $file) {
+        foreach (['bootstrap.php', 'files.php','http.php','api.php'] as $file) {
             check(($files['p2p/' . $file] ?? '') === hash_file('sha256', __DIR__ . '/' . $file), 503);
         }
         reply(200, ['service' => 'zypay2-p2p-v2', 'probe' => $envelope['probe'], 'endpoint' => $url,
@@ -214,7 +156,7 @@ if ($action === 'asaas-status' || $action === 'asaas-pix') {
             case 'pay':
                 $maxPix = getenv('ZYPAY_ASAAS_MAX_CENTS');
                 if ($maxPix !== false && $maxPix !== '') check(ctype_digit($maxPix) && $amount <= (int)$maxPix, 403);
-                check(is_string($params['order'] ?? null) && preg_match('/^[0-9a-f-]{36}$/D', $params['order']));
+                check(is_string($params['order'] ?? null) && preg_match('/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/D', $params['order']));
                 $operation = hash('sha256', $id . '/' . $params['order']);
                 segment('payout-' . substr($operation, 0, 2), function (&$rows) use ($operation, $now) {
                     $rows = array_filter($rows, fn($date) => $date > $now - 7 * 86400000);
@@ -261,11 +203,11 @@ if ($action === 'asaas-status' || $action === 'asaas-pix') {
     $finish(is_string($data['general'] ?? null) && $data['general'] !== '' ? 200 : 502);
 }
 if ($action === 'leave') {
-    segment('peers-' . partition($id), function (&$peers) use ($id, $req) {
+    segment(presenceSegment($id), function (&$peers) use ($id, $req) {
         if (($peers[$id]['session'] ?? '') === $req['session']) unset($peers[$id]);
     });
 } elseif ($action === 'signal' || $action === 'relay') {
-    check(present($to, $now), 404);
+    check(activeCard($to, $now) !== null, 404);
     $relay = $action === 'relay';
     mailbox($to, function (&$box) use ($id, $to, $relay, $packet, $card, $now) {
         $queue = &$box[$relay ? 'messages' : 'signals'];
@@ -277,6 +219,10 @@ if ($action === 'leave') {
     }, true);
     if ($relay) $result['queued'] = true;
 } else {
+    if ($action === 'directory' && isset($req['find'])) {
+        check(validId($req['find']) && $req['find'] !== $id);
+        reply(200, $result + ['found' => activeCard($req['find'],$now)]);
+    }
     $after = $req['after'] ?? '';
     $since = $req['since'] ?? 0;
     check(($after === '' || validId($after)) && is_int($since) && $since >= 0);
@@ -286,7 +232,11 @@ if ($action === 'leave') {
             $result['signals'] = collect($box['signals'], $id, $req['acks'] ?? [], 24);
             $result['messages'] = collect($box['messages'], $id, $req['messageAcks'] ?? [], 16);
         });
+        if (($req['inboxOnly'] ?? false) === true) reply(200, $result + ['inboxOnly' => true]);
     }
     $result += directoryPage($id, $after, $since, $now);
+    if ($action === 'sync' && $after === '' && directoryBits()) {
+        $result['bridge'] = directoryBridge($id, $result['ids'], $now);
+    }
 }
 reply(200, $result);

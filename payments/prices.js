@@ -1,4 +1,5 @@
 import {check,valid,convert,brl,usdc} from './rules.js';
+import {readJSON} from './response.js';
 
 // Preços em milionésimos de real por USDC. Uma amostra por participante.
 const median=values=>{
@@ -25,7 +26,7 @@ async function read(url,parse) {
   const res=await fetch(url,{referrerPolicy:'no-referrer',credentials:'omit',cache:'no-store',
     redirect:'error',signal:AbortSignal.timeout(6000)});
   check(res.ok);
-  const price=Math.round(Number(parse(await res.json()))*1e6);
+  const price=Math.round(Number(parse(await readJSON(res)))*1e6);
   check(valid(price));
   return price;
 }

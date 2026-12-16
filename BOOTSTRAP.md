@@ -1,12 +1,12 @@
 # Hospedar somente o bootstrap do Zypay
 
 1. Use PHP 8.1 ou superior com OpenSSL em um servidor HTTPS. Para integrar Asaas, habilite cURL com certificados atualizados. Instale em uma origem dedicada, sem páginas de terceiros.
-2. Copie a pasta `p2p` do ZIP para a raiz pública. Mantenha juntos `bootstrap.php`, `files.php`, `api.php` e `release.json` da mesma versão. Não edite o conteúdo ou as quebras de linha. Não há banco de dados.
+2. Copie `.htaccess` e a pasta `p2p` do ZIP para a raiz pública. Mantenha juntos `bootstrap.php`, `files.php`, `http.php`, `api.php` e `release.json` da mesma versão. Não edite o conteúdo ou as quebras de linha. Não há banco de dados.
 3. Permita requisições POST e OPTIONS. Preserve domínio, porta, protocolo e caminho externos nas requisições encaminhadas ao PHP. Configure o diretório temporário do PHP para uso privado, com escrita e bloqueio de arquivos, fora da raiz pública. Use o mesmo armazenamento entre processos que atendem a essa instância.
 4. Desative logs de corpos, cabeçalhos sensíveis e erros detalhados para o público. Limite abuso e monitore espaço, falhas e tempo de resposta. O operador recebe a credencial Asaas se alguém confiar neste servidor. Restrinja o acesso administrativo. Para restringir o uso do Asaas, configure `ZYPAY_ASAAS_NODES` com os IDs P2P permitidos separados por vírgulas e `ZYPAY_ASAAS_MAX_CENTS` com o teto por desembolso em centavos. Zero desativa desembolsos.
 5. Em Configurações → P2P, salve `https://seu-dominio/p2p/bootstrap.php` e verifique o indicador. A autorização para usar o Asaas é independente. Só marque a confiança se você conhece e aceita quem opera o servidor.
 
-O bootstrap mantém arquivos temporários, processa sinalização, retransmite mensagens cifradas e pode encaminhar operações do Asaas. A carteira e a assinatura permanecem no dispositivo. Para atualizar, instale os quatro arquivos da mesma distribuição juntos. Confira o [repositório](https://github.com/luangcarlos/Zypay) para obter os testes e a documentação.
+O bootstrap mantém arquivos temporários, processa sinalização, retransmite mensagens cifradas e pode encaminhar operações do Asaas. A carteira e a assinatura permanecem no dispositivo. Para atualizar, instale todos os arquivos da mesma distribuição juntos. Confira o [repositório](https://github.com/luangcarlos/Zypay) para obter os testes e a documentação.
 
 ## HTTPS e proxy reverso
 
@@ -20,3 +20,9 @@ O proxy deve preservar o Host e o caminho externos, bloquear acessos externos po
 Para verificar o serviço sem credenciais, use `node tools/check-bootstrap.mjs https://seu-dominio/p2p/bootstrap.php` na raiz do código-fonte. Esse teste compara a URL, a versão dos arquivos e a carteira de comissão e informa se o Asaas está disponível. A prova não substitui uma auditoria do operador do servidor.
 
 Versão experimental. Não há garantia de liquidação ou de restituição.
+
+## Diretórios grandes
+
+O padrão `ZYPAY_DIRECTORY_BITS=0` conserva um diretório. Para uma nova rede com demanda medida, use de 1 a 16 bits para distribuir as presenças em 2 a 65.536 grupos. Com 3 bits, por exemplo, há 8 grupos e até 3 participantes por grupo ligando grupos diferentes. Poucos participantes ou grupos vazios podem interromper essas ligações. Use a menor divisão necessária e mantenha o mesmo valor em todos os processos da instalação.
+
+Alterar a divisão muda a localização de registros temporários. Faça a troca com os clientes parados e sem negociações pendentes. Espere pelo menos 120 segundos após a última requisição para expirar os pedidos anteriores. Preserve os arquivos das reservas PIX. Não compartilhe a mesma URL entre servidores com arquivos e travas independentes. O sistema de arquivos precisa suportar travas e substituições atômicas. Monitore disco e quantidade de arquivos. A divisão do diretório não aumenta por si só a capacidade do servidor.

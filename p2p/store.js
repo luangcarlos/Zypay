@@ -41,12 +41,12 @@ export async function openStore() {
   }
   const tx = db.transaction(['local', 'nodes', 'bootstraps', 'outbox', 'receipts']);
   const local = tx.objectStore('local');
-  const [saved, nodes, boots, logs, preferred, recent, manual, quality, outbox, receipts, key, verified] = await Promise.all([
-    result(local.get('identity')), result(tx.objectStore('nodes').getAll()),
+  const [saved, nodes, boots, logs, preferred, recent, manual, quality, outbox, receipts, key, verified, nodeCount] = await Promise.all([
+    result(local.get('identity')), result(tx.objectStore('nodes').getAll(null,4096)),
     result(tx.objectStore('bootstraps').getAllKeys()), result(local.get('logs')), result(local.get('preferred')),
     result(local.get('recent')), result(local.get('manual')), result(local.get('quality')),
     result(tx.objectStore('outbox').getAll()), result(tx.objectStore('receipts').getAll()),
-    result(local.get('outboxKey')), result(local.get('verified'))
+    result(local.get('outboxKey')), result(local.get('verified')),result(tx.objectStore('nodes').count())
   ]);
   const identity = saved || await newIdentity(!publicPage);
   const upgrade = saved && !Number.isInteger(saved.work);
@@ -54,6 +54,7 @@ export async function openStore() {
   if (!saved || upgrade) await put('local', 'identity', identity);
   const outboxKey = key || await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt','decrypt']);
   if (!key) await put('local', 'outboxKey', outboxKey);
-  return { identity, nodes, boots, logs: logs || [], preferred, recent, manual, quality, outbox,
+  const storedNode=id=>result(db.transaction('nodes').objectStore('nodes').get(id));
+  return { identity, nodes, nodeCount,storedNode, boots, logs: logs || [], preferred, recent, manual, quality, outbox,
     outboxKey, receipts, verified, put, close: () => db.close() };
 }

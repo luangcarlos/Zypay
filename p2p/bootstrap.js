@@ -89,6 +89,9 @@ export class Bootstrap {
     this.messageAcks = [];
     this.after = '';
     this.since = 0;
+    this.directoryDue = 0;
+    this.bridge = null;
+    this.grouped = false;
     this.roster = new Set();
     this.collecting = new Set();
     this.complete = false;
@@ -166,14 +169,19 @@ export class Bootstrap {
       // Só divulgar um novo endereço como rota própria depois da confirmação do PHP.
       const card = await n.contact(url);
       if (signal.aborted) return;
+      const inboxOnly=this.complete && Date.now()<this.directoryDue;
       const data = await this.request(url, 'sync', {
-        card, acks: this.acks, messageAcks: this.messageAcks, after: this.after, since: this.since
+        card, acks: this.acks, messageAcks: this.messageAcks, after: this.after, since: this.since, inboxOnly
       }, signal);
       if (signal.aborted) return;
       const messages = data.messages ?? [];
       if (!Array.isArray(data.signals) || !Array.isArray(messages) ||
           data.signals.length > 24 || messages.length > 16) throw Error('Diretório inválido');
-      const membershipChanged = this.page(data);
+      // Servidores anteriores podem responder com a página completa.
+      const skipped=inboxOnly && data.inboxOnly===true;
+      const first=!skipped && !this.after;
+      let membershipChanged = !skipped && this.page(data);
+      if (!skipped) this.directoryDue=Date.now()+(this.roster.size>=512?7500:2700);
       if (this.selected === url && !this.manual.includes(url)) {
         this.manual = [...this.manual.slice(-31), url];
         n.save('local', 'manual', this.manual);
@@ -191,8 +199,21 @@ export class Bootstrap {
       const leave = await signedRequest(n.identity, url, { action: 'leave', session: this.session, card: n.card });
       if (signal.aborted) return;
       this.leave = leave.body;
-      await n.learn(data.peers);
+      if (!skipped) await n.learn(data.peers);
       if (signal.aborted) return;
+      if (first) {
+        this.grouped=Object.hasOwn(data,'bridge');
+        const candidate=data.bridge;
+        let next=null;
+        if (candidate?.via===url && candidate.id!==n.id && typeof candidate.id==='string') {
+          await n.learn([candidate]);
+          if (signal.aborted) return;
+          const saved=n.cards.get(candidate.id);
+          if (saved?.via===url && saved.at>=Date.now()-90000) next=saved.id;
+        }
+        if (this.bridge!==next) membershipChanged=true;
+        this.bridge=next;
+      }
       if (membershipChanged) n.sessions.tick();
       if (membershipChanged) n.changed();
       this.acks = [];
@@ -222,8 +243,8 @@ export class Bootstrap {
       } else if (Date.now() >= this.nextDirectory) this.discover(signal).catch(() => {});
       const large = this.roster.size >= 512;
       const fast = n.messages.pending.size || n.sessions.negotiating() || (!this.complete && this.after);
-      const interval = fast ? 900 : n.sessions.busyUntil>Date.now() ? 1000 :
-        large ? 8000 : n.negotiating() ? 900 : 3000;
+      const interval = fast || n.negotiating() ? 900 : n.sessions.busyUntil>Date.now() ? 1000 :
+        large ? 8000 : 3000;
       this.timer = setTimeout(() => this.poll(signal), interval + Math.random() * (large ? 800 : 200));
     } catch (e) {
       if (signal.aborted) return;

@@ -52,7 +52,8 @@ try {
   await click(t,'#termos summary');
   await click(t,'#privacidade summary');
   assert.equal(await t.run('document.querySelectorAll("details[open]").length'),2);
-  assert.equal(await t.run('document.querySelectorAll("a[download]").length'),2);
+  assert.deepEqual(await t.run('Array.from(document.querySelectorAll("a[download]"),a=>new URL(a.href).pathname).sort()'),
+    ['/downloads/Zypay-api.zip','/downloads/Zypay-bootstrap.zip','/downloads/Zypay.zip']);
   assert.equal(await t.run('document.querySelector("article a").href'),'https://github.com/luangcarlos/Zypay');
   await t.cmd('Emulation.setDeviceMetricsOverride',{width:360,height:720,deviceScaleFactor:1,mobile:true});
   assert.ok(await t.run('document.documentElement.scrollWidth<=innerWidth'));

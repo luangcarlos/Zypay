@@ -4,7 +4,8 @@ import { createHash } from 'node:crypto';
 import { commissionAddress, digest } from '../payments/rules.js';
 import { majority } from '../payments/majority.js';
 import { verifyRelease } from '../payments/release.js';
-import { mainnet, endpoints } from '../payments/rpc.js';
+import { mainnet, endpoints, quorum } from '../payments/rpc.js';
+import { readJSON } from '../payments/response.js';
 import { signed, validateReport,offender } from '../payments/journal.js';
 import { newIdentity } from '../p2p/protocol.js';
 
@@ -75,6 +76,10 @@ globalThis.fetch=async(url,options)=>{
   return Response.json({result:value,id});
 };
 const rpc=await mainnet();
+await assert.rejects(quorum([endpoints[0],endpoints[0]+'/second'],'eth_call'),/concord/);
+await assert.rejects(readJSON(new Response('['+' '.repeat(8192)+']'),4096));
+await assert.rejects(readJSON(new Response(Uint8Array.of(34,255,34))));
+assert.deepEqual(await readJSON(Response.json({ok:true})),{ok:true});
 assert.equal(await rpc('eth_call'),'0x1');
 values=['0x9','0x1','0x5'];
 await assert.rejects(rpc('eth_call'),/concord/);

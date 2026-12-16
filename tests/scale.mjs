@@ -24,7 +24,7 @@ async function request(url, me, action = 'sync', fields = {}, expected = 200) {
   const { body, nonce } = await signedRequest(me, url, { action, session: me.session, card, ...fields });
   const result = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
   const data = await result.json();
-  assert.equal(result.status, expected);
+  assert.equal(result.status, expected,'HTTP '+result.status+' em '+action);
   if (expected === 200) {
     assert.equal(data.nonce, nonce);
     if (data.peers) assert.ok(data.peers.length <= 128 && data.ids.length <= 128);
@@ -57,7 +57,8 @@ try {
       while (next < count) {
         const me = clients[next++], start = performance.now();
         const page = await request(url, me, 'sync', { ...fields, after: me.after || '' });
-        me.after = page.next;
+        if (fields.inboxOnly) assert.ok(page.inboxOnly && !page.ids && !page.peers);
+        else me.after = page.next;
         times.push(performance.now() - start);
       }
     }));
@@ -69,6 +70,7 @@ try {
   const first = clients[0], last = clients.at(-1);
   const start = (await request(url, first, 'directory')).serverTime;
   await round('Renovações', { since: start });
+  if (process.argv.includes('--inbox')) await round('Somente caixa e presença',{inboxOnly:true});
   if (process.argv.includes('--sustain')) {
     const started = performance.now();
     for (let i = 1; i <= 5; i++) {
