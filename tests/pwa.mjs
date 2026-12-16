@@ -1,10 +1,27 @@
 import assert from 'node:assert/strict';
 import {browser,php,until} from './chrome.mjs';
-import {panel,click,waitFor} from './ui.mjs';
+import {panel,click,waitFor,signIn} from './ui.mjs';
 
 const [chrome,web]=await Promise.all([browser(),php()]);
 try {
-  const t=await chrome.tab(web.url);
+  const t=await chrome.tab(web.url,undefined,`{
+    const original=window.fetch;
+    window.fetch=async(url,options)=>{
+      const u=new URL(url,location.href);
+      if (u.origin===location.origin) {
+        if (window.recode && u.pathname.endsWith('.png')) return new Response('imagem transformada pelo CDN');
+        return original(url,options);
+      }
+      if (sessionStorage.offline || u.hostname==='app.zypay.com.br') throw Error('offline');
+      if (u.host==='api.coinbase.com') return Response.json({data:{currency:'USDC',rates:{BRL:'5.00'}}});
+      if (u.host==='api.mercadobitcoin.net') return Response.json([{pair:'USDC-BRL',last:'5.00'}]);
+      const {id,method}=JSON.parse(options.body);
+      if (!['eth_chainId','eth_call'].includes(method)) throw Error();
+      return Response.json({id,result:method==='eth_chainId'?'0xa4ec':'0x1e8480'});
+    };
+    window.recode=!sessionStorage.cdnTested;
+    sessionStorage.cdnTested='1';
+  }`);
   await panel(t);
   await until(()=>t.run("!!navigator.serviceWorker.controller"),'controle do service worker',12000);
   const state=await t.state();
@@ -26,9 +43,12 @@ try {
   await waitFor(t,'.install-help[open]');
   await click(t,'.install-help button');
   await until(()=>t.run("!document.getElementById('drawer')"),'menu fechado');
+  await t.run("(()=>{const original=window.matchMedia;window.matchMedia=q=>q==='(display-mode: standalone)'?{matches:true}:original(q)})()");
   await click(t,'#theme');
+  assert.equal(await t.run("!!document.querySelector('[data-action=installApp]')"),false);
   await click(t,'[data-action="navigate|Sobre o Zypay"]');
   await waitFor(t,'#termos');
+  assert.ok(await t.run("[termos,privacidade].every(el=>el.getBoundingClientRect().top-el.previousElementSibling.getBoundingClientRect().bottom>=10)"));
   await click(t,'#termos summary');
   await click(t,'#privacidade summary');
   assert.equal(await t.run('document.querySelectorAll("details[open]").length'),2);
@@ -45,11 +65,31 @@ try {
   await until(async()=>!(await normal.cmd('Page.getInstallabilityErrors')).installabilityErrors.length,'elegibilidade de instalação');
   console.log('OK Chrome sem erros de instalação no perfil normal temporário');
   await normal.close();
+  await click(t,'[data-action="navigate|Início"]');
+  const balance=()=>t.run("document.querySelector('.wallet strong').textContent");
+  assert.equal(await balance(),'••••••');
+  await click(t,'.wallet-top button');
+  await until(async()=>(await balance()).includes('10,00'),'saldo visível');
+  await t.run("sessionStorage.offline='1'");
   web.close();
   await until(()=>fetch(web.url).then(()=>false,()=>true),'servidor desligado');
+  console.log('OK servidor desligado');
   await t.cmd('Page.reload',{ignoreCache:false});
   await until(()=>t.run('!!document.getElementById("pass")').catch(()=>false),'login offline');
   assert.equal(await t.run("import('./payments/release.js').then(m=>m.localRelease()).then(id=>id.length)"),64);
+  console.log('OK primeira abertura offline');
+  await signIn(t,'testelocal','Mesa de testes com quatro janelas!');
+  await until(async()=>(await balance()).includes('10,00'),'último saldo após reiniciar offline');
+  assert.match(await t.run("document.querySelector('.wallet>small').textContent"),/2,00 USDC/);
+  await click(t,'.wallet-top button');
+  await until(()=>t.run("navigator.locks.query().then(x=>!x.held.some(k=>k.name.includes(':home:')))"),'preferência salva');
+  console.log('OK saldo offline e preferência salva');
+  await t.cmd('Page.reload',{ignoreCache:false});
+  await until(()=>t.run('!!document.getElementById("pass")').catch(()=>false),'login offline oculto');
+  await signIn(t,'testelocal','Mesa de testes com quatro janelas!');
+  await until(()=>t.run("!!document.querySelector('.wallet')?.refreshBalance"),'preferência recuperada');
+  assert.equal(await balance(),'••••••');
+  console.log('OK último saldo após reinício sem internet e preferências mostrar e ocultar');
   assert.deepEqual(chrome.errors,[]);
   console.log('OK abertura da interface e autenticação da versão em modo offline');
 } finally {web.close();await chrome.close();}

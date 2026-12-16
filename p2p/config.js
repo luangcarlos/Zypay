@@ -6,6 +6,8 @@ export const retired = value => /^https?:\/\/(?:zypay\.loan|wordpress17973676648
 // Origens HTTPS adicionais que podem ser descobertas automaticamente pelos pares.
 export const trustedOrigins = [];
 export const loopback = host => ['localhost', '127.0.0.1', '[::1]'].includes(host);
-export const iceServers = loopback(location.hostname) ? [] : [
-  { urls: 'stun:stun.l.google.com:19302' }
-];
+// O que determina a necessidade de STUN é a rota dos nós, não a origem da interface.
+export function iceServers(local,remote) {
+  if ([local,remote].every(url=>url && loopback(new URL(url).hostname))) return [];
+  return [{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun.cloudflare.com:3478'}];
+}

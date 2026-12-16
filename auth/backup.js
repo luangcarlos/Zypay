@@ -1,6 +1,6 @@
 import {retired} from '../p2p/config.js';
 import { backupMaterial,accountSnapshot,installSnapshot,AccountError,checks,normalize } from './accounts.js';
-import { accessStore } from '../integrations/store.js';
+import { accessStore,homeStore } from '../integrations/store.js';
 import { signingContext,name as networkName } from '../p2p/store.js';
 import { offlineRestore } from '../p2p/app.js';
 import { endpoint } from '../p2p/bootstrap.js';
@@ -49,7 +49,8 @@ export async function createBackup(owner,engine,{password,confirmation,login,sec
     await engine.guard();
     const [network,services,grants]=await Promise.all([directory(),accessStore(owner.id,state=>state),trustedRoutes(owner.id)]);
     check(network.identity.id===engine.me && engine.unlocked());
-    return {account,services,grants,network,theme,created:Date.now(),journal:structuredClone(engine.state)};
+    const home=owner.address?await homeStore(owner,s=>s):null;
+    return {account,services,grants,network,theme,home,created:Date.now(),journal:structuredClone(engine.state)};
   });
   const plain=serialize(snapshot);
   try {
@@ -149,6 +150,11 @@ export async function restoreBackup(file,password,login,active=()=>true) {
           }
           throw err;
         }
+        const home=snapshot.home;
+        if (home && account.wallet) await homeStore({id,address:account.wallet.address},s=>{
+          s.visible=home.visible===true;
+          for(const k of ['amount','price']) if(Number.isSafeInteger(home[k]) && home[k]>=0) s[k]=home[k];
+        },true).catch(()=>{});
         try {localStorage.setItem('zypay-theme',theme);} catch {}
         return {username:account.username,originalNode:network.identity.id,restoredNode:!!(empty&&identity),
           grants,theme};

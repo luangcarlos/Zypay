@@ -1,4 +1,4 @@
-import { encryptMessage, decryptMessage } from './protocol.js';
+import { encryptMessage, decryptMessage, sessionPrefix } from './protocol.js';
 
 const HOPS = 4;
 const LIFETIME = 24 * 60 * 60 * 1000;
@@ -134,7 +134,7 @@ export class Messages {
       const direct = n.links.get(to);
       const rtt = n.quality.rows.get(to)?.rtt ?? 375;
       if (waiting() && direct?.send(frame(packet, 0))) await wait(Math.min(4000, Math.max(900, 4 * rtt)));
-      if (waiting() && n.relay(frame(packet, HOPS), direct, waiting)) await wait(2500);
+      if (waiting() && !n.sessions.ready(to) && n.relay(frame(packet, HOPS), direct, waiting)) await wait(2500);
       // Uma nova tentativa também cobre a troca de bootstrap pelo destinatário.
       for (let attempt = 0; attempt < 2 && waiting() && n.bootstrap.enabled; attempt++) {
         const queued = await this.post(packet);
@@ -168,8 +168,21 @@ export class Messages {
     if (!peer) return;
     if (packet.to !== n.id) return this.forward(packet, source, ttl);
 
-    const body = await decryptMessage(n.identity, peer, packet);
+    const assisted=packet.data.startsWith(sessionPrefix);
+    if (assisted && (source || ttl!==0)) return;
+    const body = assisted ? await n.sessions.open(packet) : await decryptMessage(n.identity, peer, packet);
     if (n.closed || !uuid(body?.id)) return;
+    if (assisted) {
+      const key=peer.id+':'+body.id;
+      if (this.received.has(key) || this.received.size>=32768) return;
+      this.received.set(key,{expires:Date.now()+90000});
+      this.notify({from:peer.id,id:body.id,route:'assisted',payload:jsonPayload(body.payload)});
+      return;
+    }
+    if (body.kind === 'hello' || body.kind === 'hello-ack') {
+      if (!source && ttl === 0) await n.sessions.receive(peer.id,body);
+      return;
+    }
     if (body.kind === 'ack') {
       const item = this.outbox.get(body.id);
       const task = this.pending.get(body.id) || {};

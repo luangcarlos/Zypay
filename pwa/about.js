@@ -2,9 +2,10 @@ const repo='https://github.com/luangcarlos/Zypay';
 
 export function about() {
   return `<h2>Sobre o Zypay</h2>
+  <div class="account-stack">
   <article class="panel about-content">
     <p>O Zypay é um aplicativo de pagamentos descentralizado, desenvolvido para facilitar a compra, a venda, a transferência e a autocustódia de ativos financeiros, sem a necessidade de depender de uma instituição centralizadora.</p>
-    <p>Diferente das plataformas tradicionais, o Zypay foi idealizado para funcionar diretamente no dispositivo do usuário, proporcionando autonomia financeira e permitindo que você tenha controle sobre seu próprio dinheiro, sem depender de instituições financeiras controladas e fiscalizadas por órgãos Governo para guardar seus ativos.</p>
+    <p>Diferente das plataformas tradicionais, o Zypay foi idealizado para funcionar diretamente no dispositivo do usuário, proporcionando autonomia financeira e permitindo que você tenha controle sobre seu próprio dinheiro, sem depender de instituições financeiras controladas e fiscalizadas por órgãos do governo para guardar seus ativos.</p>
     <p>Seu dinheiro não fica sob a custódia de um banco ou de uma corretora. Você guarda as chaves que dão acesso aos seus ativos, no seu dispositivo, sob o seu controle.</p>
     <h3>Principais características:</h3>
     <ul>
@@ -21,7 +22,7 @@ export function about() {
   </article>
   <details class="panel about-content" id="termos">
     <summary>Termos de uso</summary>
-    <p>Versão de 16 de dezembro de 2026. Estes termos descrevem a utilização deste aplicativo e as responsabilidades de quem escolhe participar da rede. Antes de operar, identifique o responsável pelo site que você acessou e leia também as condições dos serviços que decidir integrar.</p>
+    <p>Versão de 16 de dezembro de 2026. O Zypay é uma ferramenta para negociações diretas entre participantes de uma rede descentralizada (P2P). Ao negociar, você assume os riscos da escolha da contraparte e das condições que aceitar. O Zypay não é parte da negociação e, nos limites da legislação aplicável, não responde pelo descumprimento de acordos entre participantes.</p>
     <h3>Quem pode usar</h3>
     <p>Use o aplicativo somente se tiver capacidade legal para realizar as operações e autorização para movimentar os ativos e contas envolvidos. Verifique a legislação e as obrigações fiscais aplicáveis. É proibido usar o serviço para fraude, lavagem de dinheiro, uso de dados de terceiros sem autorização, manipulação de preços, denúncias falsas ou interferência na rede.</p>
     <h3>Carteira e acesso</h3>
@@ -36,7 +37,7 @@ export function about() {
   </details>
   <details class="panel about-content" id="privacidade">
     <summary>Política de privacidade</summary>
-    <p>Versão de 16 de dezembro de 2026. Esta política descreve a distribuição do Zypay publicada no repositório acima. Cada instalação pode ser operada por um responsável diferente. Verifique quem hospeda sua versão, os servidores escolhidos e as políticas das instituições que você usa.</p>
+    <p>Versão de 16 de dezembro de 2026. O Zypay é uma ferramenta para negociar diretamente com outros participantes em uma rede descentralizada (P2P). Você decide quais dados compartilhar na negociação e assume os riscos de divulgá-los à contraparte. O Zypay não controla as cópias mantidas por outros participantes.</p>
     <h3>No dispositivo</h3>
     <p>O navegador guarda no IndexedDB o nome de usuário, verificadores de senha, endereço público, chave privada cifrada, configurações, integrações, identidade P2P, endereços conhecidos, histórico e registros de segurança. Esses dados permitem autenticar, assinar, consultar e acompanhar operações. O aplicativo instalado também guarda arquivos de interface para abertura sem internet. O arquivo de backup é cifrado e fica onde você decidir salvá-lo.</p>
     <h3>Na rede e nos serviços externos</h3>
@@ -46,6 +47,6 @@ export function about() {
     <p>Antes de publicar uma denúncia, considere que identificadores dos envolvidos, carteira, valor e descrição podem aparecer na página pública e ser copiados. Nunca inclua documentos, senhas, chaves, telefone ou comprovantes com dados pessoais na descrição.</p>
     <h3>Prazos e controle</h3>
     <p>Dados locais permanecem até sua exclusão, substituição ou limpeza pelo navegador. O bootstrap utiliza arquivos para presença, filas e prevenção de abuso. Mensagens da API expiram em até dois minutos e identificadores de repetição podem permanecer por sete dias, com limpeza durante o uso. Registros de hospedagem e dos provedores seguem os prazos de cada operador. A remoção local não apaga cópias de terceiros, backups ou a blockchain.</p>
-    <p>Você pode consultar e corrigir seu cadastro, exportar um backup, revogar acessos e limpar os dados locais após proteger a carteira. Para exercer direitos de acesso, correção, eliminação, oposição ou obter informações sobre compartilhamentos e bases legais, procure o responsável pela hospedagem ou o provedor que realizou o tratamento. Não publique dados pessoais no GitHub. Consulte a <a href="https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm" target="_blank" rel="noopener noreferrer">LGPD</a> e os <a href="https://www.gov.br/anpd/pt-br/assuntos/titular-de-dados" target="_blank" rel="noopener noreferrer">canais da ANPD</a>.</p>
-  </details>`;
+    <p>Você pode consultar e corrigir seu cadastro, exportar um backup, revogar acessos e limpar os dados locais após proteger a carteira. Não publique dados pessoais no GitHub. Consulte a <a href="https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm" target="_blank" rel="noopener noreferrer">LGPD</a> e os <a href="https://www.gov.br/anpd/pt-br/assuntos/titular-de-dados" target="_blank" rel="noopener noreferrer">canais da ANPD</a>.</p>
+  </details></div>`;
 }

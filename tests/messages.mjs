@@ -91,7 +91,11 @@ try {
   await until(async () => (await left.state()).active.length && (await right.state()).active.length, 'diretório sem WebRTC');
   await panel(left);
   const dest = (await right.state()).id;
-  assert.equal(await left.run("document.getElementById('p2pConnected').textContent"), '0');
+  await until(async()=> (await left.state()).assisted.includes(dest) &&
+    (await right.state()).assisted.includes((await left.state()).id), 'sessão confirmada nos dois sentidos');
+  assert.equal(await left.run("document.getElementById('p2pConnected').textContent"), '1');
+  assert.match(await left.run("document.getElementById('p2pAvailability').textContent"),/WebRTC direto: 0 · Via bootstrap: 1/);
+  assert.equal((await left.state()).connected.length,0);
   assert.equal(await left.run("document.getElementById('p2pSend').disabled"), false);
   await left.run("document.getElementById('p2pSend').click()");
   await until(async () => (await left.state()).logs.some(l => l.includes('Entrega confirmada') && l.includes('bootstrap PHP')), 'confirmação pelo PHP');

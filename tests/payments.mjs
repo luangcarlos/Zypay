@@ -103,8 +103,9 @@ function fixture(code) {
 const chrome=await browser(), web=await php();
 let a,b;
 const screen=t=>t.run("document.querySelector('#screen')?.innerText.slice(-600)");
+const assisted=process.argv.includes('--assisted');
 async function init() {
-  const t=await chrome.tab(web.url,undefined,'('+fixture.toString()+')('+JSON.stringify(brcode)+')');
+  const t=await chrome.tab(web.url,undefined,(assisted?'window.RTCPeerConnection=undefined;':'')+'('+fixture.toString()+')('+JSON.stringify(brcode)+')');
   await panel(t);
   await t.run(`(async()=>{
     const req=q=>new Promise(r=>q.onsuccess=()=>r(q.result));
@@ -259,7 +260,11 @@ async function apiScenario(){
 }
 async function scenario() {
   [a,b]=await Promise.all([init(),init()]);
-  await until(async()=> (await a.state()).connected.includes((await b.state()).id),'WebRTC');
+  if (assisted) {
+    await until(async()=> (await a.state()).assisted.includes((await b.state()).id) &&
+      (await b.state()).assisted.includes((await a.state()).id),'sessões sem WebRTC');
+    for (const t of [a,b]) await t.run("window.paths=[];ZypayP2P.onMessage(m=>paths.push(m.route));void 0");
+  } else await until(async()=> (await a.state()).connected.includes((await b.state()).id),'WebRTC');
   if (process.argv.includes('--api')) return apiScenario();
   await act(b,'navigate|Transferências');
   await act(b,'selectTab|Receber');
@@ -304,7 +309,7 @@ async function scenario() {
   assert.equal(parseInt(txs[0].input.slice(74,138),16),1986000);
   assert.equal(parseInt(txs[1].input.slice(74,138),16),10000);
   assert.equal('0x'+txs[1].input.slice(34,74),commissionAddress.toLowerCase());
-  console.log('OK QR, rejeição de código falso, WebRTC direto, envio CIP-64, recuperação sem duplicar e duas assinaturas');
+  console.log('OK QR, rejeição de código falso, envio CIP-64, recuperação sem duplicar e duas assinaturas');
   await act(a,'navigate|Transferências');
   await act(a,'selectTab|Receber');
   await act(a,'receivePage|PIX');
@@ -415,6 +420,15 @@ async function scenario() {
   assert.equal(await b.run("mock.woovi.filter(x=>x==='payment').length"),1);
   assert.equal(await b.run("mock.woovi.filter(x=>x==='payment/approve').length"),1);
   console.log('OK PIX de saída somente após confirmação USDC, autorização, consulta à instituição e recibo bilateral');
+  if (assisted) {
+    for (const t of [a,b]) {
+      assert.equal((await t.state()).connected.length,0);
+      assert.deepEqual(await t.run('[...new Set(paths)]'),['assisted']);
+    }
+    assert.deepEqual(chrome.errors,[]);
+    console.log('OK pagamentos e PIX simulados com dois perfis sem WebRTC e bootstrap PHP real');
+    return;
+  }
   await b.run('mock.revert=true');
   async function tryTransfer() {
     await act(a,'navigate|Transferências');

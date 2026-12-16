@@ -14,7 +14,10 @@ self.addEventListener('install',event=>event.waitUntil((async()=>{
     const response=await fetch(url,{cache:'no-store',credentials:'omit',redirect:'error'});
     if (response.status!==200) throw Error('Recurso indisponível.');
     const data=await response.arrayBuffer();
-    assets.set(url,new Response(data,{headers:response.headers}));
+    if (path.endsWith('.png.bin')) {
+      // Substitui o PNG transformado antes de publicar o cache verificado.
+      assets.set(url.slice(0,-4),new Response(data,{headers:{'Content-Type':'image/png'}}));
+    } else assets.set(url,new Response(data,{headers:response.headers}));
     return data;
   }
   if (await verifyRelease(await load(manifest),load)!==build) throw Error('Versão divergente.');

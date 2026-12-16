@@ -7,6 +7,8 @@ const digest=data=>createHash('sha256').update(data).digest('hex');
 const paths=['index.php','app.js','fraudes.html','manifest.webmanifest','service-worker.js',...['auth','integrations','payments','p2p','api','pwa'].flatMap(dir=>
   readdirSync(dir,{recursive:true}).filter(f=>/\.(m?js|php|png)$/.test(f)).map(f=>dir+'/'+f.replaceAll('\\','/')))];
 const files=Object.fromEntries(paths.sort().map(p=>[p,digest(readFileSync(p))]));
+for (const path of paths.filter(p=>/^pwa\/icon-\d+\.png$/.test(p)))
+  writeFileSync(path+'.bin',readFileSync(path));
 const path='p2p/release.json';
 let history=[];
 if (existsSync(path)) {

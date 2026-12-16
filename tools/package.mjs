@@ -16,7 +16,10 @@ const {files}=JSON.parse(manifest);
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 for (const [path,expected] of Object.entries(files))
   if (hash(readFileSync(path))!==expected) throw Error('Arquivo divergente '+path);
-const runtime=[...Object.keys(files),release,'.htaccess','README.md','BOOTSTRAP.md',
+const originals=Object.keys(files).filter(p=>/^pwa\/icon-\d+\.png$/.test(p)).map(p=>p+'.bin');
+for (const file of originals)
+  if (hash(readFileSync(file))!==files[file.slice(0,-4)]) throw Error('Ícone divergente '+file);
+const runtime=[...Object.keys(files),...originals,release,'.htaccess','README.md','BOOTSTRAP.md',
   'API.md','CONTAS.md','INTEGRACOES.md','PAGAMENTOS.md','P2P.md',
   'auth/vendor/hash-wasm.LICENSE','auth/vendor/hashes/LICENSE','auth/vendor/secp256k1/LICENSE',
   'payments/vendor/jsqr/LICENSE','payments/vendor/qrcode-generator/LICENSE'];

@@ -40,7 +40,7 @@ export async function asaasRequest(saved, url, token, pix, owner) {
 const byId = id => document.getElementById(id);
 const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(name) : null;
 let node, controller, release, draft, lastPreferred;
-let snapshot = { status: 'offline', enabled: false, host: primary, preferred: primary, connected: [], active: [], registered: 0, bootstraps: [], logs: [] };
+let snapshot = { status: 'offline', enabled: false, host: primary, preferred: primary, connected: [], assisted: [], onlinePeers: [], active: [], registered: 0, bootstraps: [], logs: [] };
 const statusText = { online: 'Bootstrap conectado', connecting: 'Conectando ao bootstrap…', offline: 'Bootstrap desconectado' };
 
 function render() {
@@ -56,7 +56,16 @@ function render() {
   byId('p2pDot').classList.toggle('online', status === 'online');
   byId('p2pBoot').textContent = bootstraps.length;
   byId('p2pRegistered').textContent = registered;
-  byId('p2pConnected').textContent = connected.length;
+  const assisted = snapshot.assisted?.length || 0;
+  byId('p2pConnected').textContent = connected.length + assisted;
+  const availability=byId('p2pAvailability');
+  if (availability) {
+    const count=snapshot.active.length;
+    const detail=assisted && !connected.length?' Sessão cifrada de ponta a ponta.':
+      !connected.length && count && status==='online'?' Verificando conexão com os outros nós…':'';
+    const text='Nós ativos agora: '+count+' · WebRTC direto: '+connected.length+' · Via bootstrap: '+assisted+'.'+detail;
+    if (availability.textContent!==text) availability.textContent=text;
+  }
   byId('p2pConnect').textContent = draft !== undefined ? 'Salvar padrão e conectar' : enabled ? 'Desconectar bootstrap' : 'Conectar ao bootstrap';
   byId('p2pSend').disabled = !connected.length && !(status === 'online' && snapshot.active.length);
   const input = byId('p2pHost');
@@ -92,8 +101,10 @@ function notify(message) {
 
 export const preferPeer = id => command('preferPeer', id);
 export const sendDirect = (to, value) => send(to, value, true);
+export const sendPeer = (to, value) => send(to, value, 'session');
 async function send(to, value, direct = false) {
   const payload = jsonPayload(value);
+  if (node && direct==='session' && !node.links.get(to)?.ready) return node.sessions.send(to,payload);
   if (node) return direct ? node.messages.direct(to, payload) : node.messages.send(to, { kind: 'data', payload });
   if (!channel || !snapshot.id || requests.size >= 32) throw Error('Rede P2P indisponível ou ocupada.');
   return new Promise((resolve, reject) => {

@@ -132,3 +132,44 @@ export const encryptSignal = (me, peer, body) => seal(me, peer, body, SIGNAL);
 export const decryptSignal = (me, peer, packet) => open(me, peer, packet, SIGNAL);
 export const encryptMessage = (me, peer, body) => seal(me, peer, body, MESSAGE);
 export const decryptMessage = (me, peer, packet) => open(me, peer, packet, MESSAGE);
+
+// Uma sessão assistida usa segredo efêmero próprio. Não reutiliza chaves de
+// mensagens, de sinalização ou da carteira. Cada nó assina o desafio do outro.
+const channel = 'zy2-channel-1';
+export const sessionPrefix = b64(encoder.encode('ZY-C01'));
+export async function sessionPair() {
+  const pair = await crypto.subtle.generateKey(curve('ECDH'), false, ['deriveBits']);
+  return {secret:pair.privateKey,key:await publicPart(pair)};
+}
+const challenge = (from,to,hello,reply) => bytes([channel,from,to,hello.id,
+  hello.sid,hello.key,reply.sid,reply.key]);
+export function signSession(me,peer,hello,reply) {
+  return sign(me,challenge(peer.id,me.id,hello,reply));
+}
+export async function sessionKeys(me,peer,pair,hello,reply) {
+  const signing = await crypto.subtle.importKey('spki',unb64(peer.key),curve('ECDSA'),false,['verify']);
+  if (!await crypto.subtle.verify(signAlgo,signing,unb64(reply.proof),challenge(me.id,peer.id,hello,reply)))
+    throw Error('Assinatura da sessão inválida.');
+  const pub=await crypto.subtle.importKey('spki',unb64(reply.key),curve('ECDH'),false,[]);
+  const bits=await crypto.subtle.deriveBits({name:'ECDH',public:pub},pair.secret,256);
+  const shared=await crypto.subtle.importKey('raw',bits,'HKDF',false,['deriveKey']);
+  new Uint8Array(bits).fill(0);
+  const local=[me.id,hello.sid,pair.key],remote=[peer.id,reply.sid,reply.key];
+  const derive=(from,to,usage)=>crypto.subtle.deriveKey({
+    name:'HKDF',hash:'SHA-256',salt:bytes([channel,from,to]),info:bytes(['payload'])
+  },shared,{name:'AES-GCM',length:256},false,[usage]);
+  return {send:await derive(local,remote,'encrypt'),receive:await derive(remote,local,'decrypt')};
+}
+export async function sealSession(key,from,to,body) {
+  const at=Date.now(),iv=crypto.getRandomValues(new Uint8Array(12));
+  const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:bytes([channel,from,to,at])},
+    key,bytes(body));
+  return {from,to,at,iv:b64(iv),data:sessionPrefix+b64(cipher)};
+}
+export async function openSession(key,{from,to,at,iv,data}) {
+  if (!data.startsWith(sessionPrefix) || data.length>12288 || Math.abs(Date.now()-at)>30000)
+    throw Error('Envelope de sessão inválido.');
+  const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(iv),
+    additionalData:bytes([channel,from,to,at])},key,unb64(data.slice(sessionPrefix.length)));
+  return JSON.parse(new TextDecoder().decode(plain));
+}

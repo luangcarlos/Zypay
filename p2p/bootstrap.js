@@ -70,6 +70,7 @@ export class Bootstrap {
   }
 
   stop() {
+    this.node.sessions.clear();
     clearTimeout(this.timer);
     this.controller?.abort();
     if (this.leave) fetch(this.url, { ...options(this.leave), keepalive: true }).catch(() => {});
@@ -80,6 +81,7 @@ export class Bootstrap {
   }
 
   select(url) {
+    this.node.sessions.clear();
     this.controller?.abort();
     this.controller = new AbortController();
     this.url = url;
@@ -191,6 +193,7 @@ export class Bootstrap {
       this.leave = leave.body;
       await n.learn(data.peers);
       if (signal.aborted) return;
+      if (membershipChanged) n.sessions.tick();
       if (membershipChanged) n.changed();
       this.acks = [];
       for (const item of data.signals) {
@@ -198,7 +201,7 @@ export class Bootstrap {
         this.acks.push(item.token);
         await n.learn([item.card]);
         if (signal.aborted) return;
-        n.receiveSignal(item.packet).catch(() => {});
+        await n.receiveSignal(item.packet).catch(() => {});
       }
       this.messageAcks = [];
       for (const item of messages) {
@@ -218,12 +221,14 @@ export class Bootstrap {
         this.tryPreferred(signal).catch(() => {});
       } else if (Date.now() >= this.nextDirectory) this.discover(signal).catch(() => {});
       const large = this.roster.size >= 512;
-      const fast = n.messages.pending.size || (!this.complete && this.after);
-      const interval = fast ? 900 : large ? 8000 : n.negotiating() ? 900 : 3000;
+      const fast = n.messages.pending.size || n.sessions.negotiating() || (!this.complete && this.after);
+      const interval = fast ? 900 : n.sessions.busyUntil>Date.now() ? 1000 :
+        large ? 8000 : n.negotiating() ? 900 : 3000;
       this.timer = setTimeout(() => this.poll(signal), interval + Math.random() * (large ? 800 : 200));
     } catch (e) {
       if (signal.aborted) return;
       this.state = 'offline';
+      n.sessions.clear();
       this.checked.delete(url);
       n.quality.failure(url);
       this.leave = null;

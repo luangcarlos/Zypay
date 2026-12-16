@@ -19,9 +19,13 @@ export async function startPWA() {
   }
 }
 
+export function browserMode() {
+  return !navigator.standalone && !document.referrer.startsWith('android-app://') &&
+    !['standalone','minimal-ui','fullscreen','window-controls-overlay'].some(mode=>matchMedia('(display-mode: '+mode+')').matches);
+}
+
 export async function installApp(toast) {
-  if (matchMedia('(display-mode: standalone)').matches || navigator.standalone)
-    return toast('O Zypay já está instalado neste dispositivo.');
+  if (!browserMode()) return;
   if (invitation) {
     const event=invitation;
     invitation=null;

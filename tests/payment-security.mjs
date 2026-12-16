@@ -31,6 +31,8 @@ const load=file=>readFile(new URL('../'+file,import.meta.url));
 const raw=await load('p2p/release.json');
 const hash=data=>createHash('sha256').update(data).digest('hex');
 assert.equal(await verifyRelease(raw,load),hash(raw));
+assert.equal(await verifyRelease(raw,p=>p.endsWith('.png')?Buffer.from('otimizado'):load(p)),hash(raw));
+await assert.rejects(verifyRelease(raw,p=>p.includes('.png')?Buffer.from('alterado'):load(p)),/arquivos/);
 const manifest=JSON.parse(raw);
 for (const [name,expected] of Object.entries(manifest.files)) assert.equal(hash(await load(name)),expected,name);
 await assert.rejects(verifyRelease(raw,p=>p==='payments/rules.js'?Buffer.from('x'):load(p)),/arquivos/);

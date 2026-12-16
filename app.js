@@ -1,5 +1,5 @@
 import './p2p/page.js';
-import {installApp,startPWA} from './pwa/install.js';
+import {browserMode,installApp,startPWA} from './pwa/install.js';
 import {about} from './pwa/about.js';
 import {apiSettings,configure} from './api/service.js';
 import {createBackup,restoreBackup} from './auth/backup.js';
@@ -9,7 +9,7 @@ import { nameHint, validName,authenticate } from './auth/accounts.js';
 import * as p2p from './p2p/app.js';
 import { mountIntegrations, unmountIntegrations } from './integrations/ui.js';
 import { startChecks, stopChecks, hasPaymentLink } from './integrations/service.js';
-import { subscribe } from './integrations/store.js';
+import { homeStore,subscribe } from './integrations/store.js';
 import { paymentUI, detector } from './payments/ui.js';
 let theme = 'light';
 try {
@@ -40,6 +40,7 @@ const access = createAccess(ico, enterAccount, leaveAccount, () => {
 });
 const { field, rules } = access;
 const paths = {
+  install: '<rect x="5" y="2" width="14" height="20" rx="3"/><path d="M12 6v9m-4-4 4 4 4-4m-5 8h2"/>',
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
   home: '<path d="m3 10 9-7 9 7v10h-6v-6H9v6H3z"/>',
   transfer: '<path d="M3 7h17l-4-4m4 4-4 4M21 17H4l4-4m-4 4 4 4"/>',
@@ -152,7 +153,7 @@ function openDrawer() {
     .map(t => `<button class="item" data-action="navigate|${t[0]}">${ico(t[1])}${t[0]}</button>`)
     .join(
       ''
-    )}<button class="item" id="themeSwitch" role="switch" aria-checked="${theme === 'dark'}" data-action="toggleTheme">${ico('moon')}Modo escuro<span class="switch"><i></i></span></button><button class="item" data-action="installApp">${ico('download')}Instalar aplicativo</button><button class="item" data-action="navigate|Sobre o Zypay">${ico('info')}Sobre o Zypay</button><button class="item logout" data-action="logout">${ico('exit')}Sair da conta</button></aside>`;
+    )}<button class="item" id="themeSwitch" role="switch" aria-checked="${theme === 'dark'}" data-action="toggleTheme">${ico('moon')}Modo escuro<span class="switch"><i></i></span></button>${browserMode()?'<button class="item" data-action="installApp">'+ico('install')+'Instalar aplicativo</button>':''}<button class="item" data-action="navigate|Sobre o Zypay">${ico('info')}Sobre o Zypay</button><button class="item logout" data-action="logout">${ico('exit')}Sair da conta</button></aside>`;
   document.body.append(el);
 }
 function closeDrawer() {
@@ -327,7 +328,7 @@ async function checkMarket() {
   if (!allowed) {
     $('screen').innerHTML = `<h2>Mercado</h2><section class="panel result" id="marketLocked">
       <div class="success">${ico('lock')}</div><h3>Mercado bloqueado</h3>
-      <p>Conecte a Woovi ou o Asaas para acessar o Mercado.</p>
+      <p>Mercado indisponível</p>
       <button class="primary" data-action="linkPayment">Abrir integrações</button></section>`;
   } else if (!$('marketContent')) {
     $('screen').innerHTML = marketRoot();
@@ -714,7 +715,7 @@ window.addEventListener('zy-trust',()=>{
   if (visualPage==='Mercado') checkMarket();
 });
 function p2pBody() {
-  return `<div class="p2p-stack"><section class="panel settings-panel"><h3>Rede P2P</h3><div class="p2p-status"><span id="p2pDot" class="p2p-dot"></span><span id="p2pState">Bootstrap desconectado</span></div><div class="p2p-metrics"><div class="p2p-metric"><small>Endereços bootstrap encontrados</small><strong id="p2pBoot">0</strong></div><div class="p2p-metric"><small>Nós registrados</small><strong id="p2pRegistered">0</strong></div><div class="p2p-metric"><small>Nós conectados</small><strong id="p2pConnected">0</strong></div></div><label for="p2pHost">Endereço do bootstrap padrão</label><input id="p2pHost" type="url" placeholder="https://bootstrap.exemplo.com/p2p/bootstrap.php" data-input="p2p"><div id="asaasTrust"></div><p class="settings-note">Marque somente servidores que você confia</p><div class="p2p-actions"><button id="p2pConnect" class="primary" data-action="p2pConnect">Conectar ao bootstrap</button></div></section><section class="panel settings-panel"><h3>Mensagem de teste</h3><div class="p2p-actions"><button id="p2pSend" class="primary" data-action="p2pSend" disabled>Enviar mensagem de teste</button></div></section><section class="panel settings-panel"><div class="p2p-head"><h3>Logs de conexão</h3><button class="secondary" aria-label="Copiar logs" data-action="p2pCopy">${ico('copy')}</button></div><pre id="p2pLogs" class="p2p-log" tabindex="0"></pre><div id="p2pCopyStatus" class="hint" role="status"></div><button class="secondary" data-action="p2pClear">Limpar logs</button></section></div>`;
+  return `<div class="p2p-stack"><section class="panel settings-panel"><h3>Rede P2P</h3><div class="p2p-status"><span id="p2pDot" class="p2p-dot"></span><span id="p2pState">Bootstrap desconectado</span></div><div class="p2p-metrics"><div class="p2p-metric"><small>Endereços bootstrap encontrados</small><strong id="p2pBoot">0</strong></div><div class="p2p-metric"><small>Nós registrados</small><strong id="p2pRegistered">0</strong></div><div class="p2p-metric"><small>Nós conectados</small><strong id="p2pConnected">0</strong></div></div><small id="p2pAvailability" class="settings-note" aria-live="polite"></small><label for="p2pHost">Endereço do bootstrap padrão</label><input id="p2pHost" type="url" placeholder="https://bootstrap.exemplo.com/p2p/bootstrap.php" data-input="p2p"><div id="asaasTrust"></div><p class="settings-note">Marque somente servidores que você confia</p><div class="p2p-actions"><button id="p2pConnect" class="primary" data-action="p2pConnect">Conectar ao bootstrap</button></div></section><section class="panel settings-panel"><h3>Mensagem de teste</h3><div class="p2p-actions"><button id="p2pSend" class="primary" data-action="p2pSend" disabled>Enviar mensagem de teste</button></div></section><section class="panel settings-panel"><div class="p2p-head"><h3>Logs de conexão</h3><button class="secondary" aria-label="Copiar logs" data-action="p2pCopy">${ico('copy')}</button></div><pre id="p2pLogs" class="p2p-log" tabindex="0"></pre><div id="p2pCopyStatus" class="hint" role="status"></div><button class="secondary" data-action="p2pClear">Limpar logs</button></section></div>`;
 }
 
 Object.assign(paths, {
@@ -725,7 +726,6 @@ Object.assign(paths, {
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'
 });
 let visualPage = '',
-  hiddenBalance = false,
   unread = false,
   filterPeriod = 'all',
   filterType = 'all',
@@ -918,27 +918,57 @@ function balanceVisual() {
   top.append(first);
   const b = document.createElement('button');
   b.className = 'visual-icon';
+  const owner=access.account;
+  let visible=false,edited=false,amount,price,failed=false,refreshing=false;
+  const active=()=>w.isConnected && access.active() && access.account?.id===owner.id;
+  const save=changes=>homeStore(owner,state=>Object.assign(state,changes),true).catch(()=>{});
   b.onclick = () => {
-    hiddenBalance = !hiddenBalance;
+    edited=true;
+    visible=!visible;
+    save({visible});
     updateBalance();
   };
-  let available;
   top.append(b);
   function updateBalance() {
-    b.innerHTML = ico(hiddenBalance ? 'eyeoff' : 'eye');
-    b.setAttribute('aria-label', hiddenBalance ? 'Mostrar saldos' : 'Ocultar saldos');
-    const ready=Number.isSafeInteger(available);
-    const value=ready?payments.valuation(available):{};
-    w.querySelector('strong').textContent=hiddenBalance?'••••••':ready?value.brl:available||'…';
-    w.querySelectorAll('small')[1].textContent=hiddenBalance?'•••• USDC':ready?value.usdc:available||'…';
-    w.title=hiddenBalance?'':value.source||'';
+    if (!active()) return;
+    b.innerHTML=ico(visible?'eye':'eyeoff');
+    b.setAttribute('aria-label',visible?'Ocultar saldos':'Mostrar saldos');
+    const value=Number.isSafeInteger(amount)?payments.valuation(amount,price):{};
+    if (value.price && price!==value.price) {
+      price=value.price;
+      save({price});
+    }
+    const empty=failed?'Indisponível':'…';
+    w.querySelector('strong').textContent=visible?(value.brl||empty):'••••••';
+    w.querySelectorAll('small')[1].textContent=visible?(value.usdc||empty):'•••• USDC';
+    w.title=visible?value.source||'':'';
+  }
+  async function refreshBalance() {
+    if (!active() || refreshing) return;
+    refreshing=true;
+    try {
+      if (!navigator.onLine) throw Error();
+      const next=await payments.balance();
+      if (!active() || !Number.isSafeInteger(next) || next<0) return;
+      if (next!==amount) save({amount:next});
+      amount=next;
+      failed=false;
+    } catch {failed=true;}
+    finally {refreshing=false;}
+    if (!active()) return;
+    updateBalance();
+    if (amount && navigator.onLine) payments.exchange().then(updateBalance,updateBalance);
   }
   updateBalance();
   w.onpricechange=updateBalance;
-  payments.balance().then(amount=>{available=amount;},()=>{available='Indisponível';}).finally(()=>{
-    if (!w.isConnected) return;
+  homeStore(owner,state=>state).catch(()=>({})).then(state=>{
+    if (!active()) return;
+    if (!edited) visible=state.visible===true;
+    if (Number.isSafeInteger(state.amount) && state.amount>=0) amount=state.amount;
+    if (Number.isSafeInteger(state.price) && state.price>0) price=state.price;
+    w.refreshBalance=refreshBalance;
     updateBalance();
-    if (available) payments.exchange().then(updateBalance,updateBalance);
+    refreshBalance();
   });
 }
 function connectivityVisual() {
@@ -952,7 +982,7 @@ function connectivityVisual() {
     $('screen').prepend(e);
   }
 }
-window.addEventListener('online', connectivityVisual);
+window.addEventListener('online',()=>{connectivityVisual();document.querySelector('.wallet')?.refreshBalance?.();});
 window.addEventListener('offline', connectivityVisual);
 const pages = new Set([
   'Início',
@@ -1112,7 +1142,7 @@ function leaveAccount(automaticLock) {
   settingsTab = 'Backup';
   transferTab = 'Pagar';
   method = 'Zypay';
-  hiddenBalance = unread = false;
+  unread = false;
   statementPage = 0;
   filterPeriod = filterType = filterCurrency = 'all';
   marketTab = 'Compra';

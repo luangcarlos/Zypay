@@ -61,6 +61,7 @@ export async function browser() {
       if (id && pending.has(id)) {
         const task = pending.get(id);
         pending.delete(id);
+        clearTimeout(task.timer);
         if (error) task.reject(Error(error.message));
         else task.resolve(result);
       } else if (method === 'Runtime.exceptionThrown') {
@@ -69,7 +70,12 @@ export async function browser() {
     };
     function send(method, params = {}, sessionId) {
       return new Promise((resolve, reject) => {
-        pending.set(++seq, { resolve, reject });
+        const id=++seq;
+        const timer=setTimeout(()=>{
+          pending.delete(id);
+          reject(Error('Chrome não respondeu a '+method));
+        },35000);
+        pending.set(id, { resolve, reject, timer });
         ws.send(JSON.stringify({ id: seq, method, params, sessionId }));
       });
     }

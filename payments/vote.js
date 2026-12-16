@@ -1,4 +1,4 @@
-import { sendDirect } from '../p2p/app.js';
+import { sendPeer } from '../p2p/app.js';
 import { signingContext } from '../p2p/store.js';
 import { proofValid } from '../p2p/protocol.js';
 import { endpoint, trustedEndpoint } from '../p2p/bootstrap.js';
@@ -14,20 +14,20 @@ const limit=5000;
 const valid=b=>peer(b?.release) && address(b.commission);
 const challengeFor=(id,client,provider,tag)=>digest([protocol,id,client,provider,tag]);
 async function incoming({from,route,payload:p}) {
-  if (route!=='direct' || p?.protocol!==protocol || !uuid(p.id) || !peer(p.challenge)) return;
+  if (!['direct','assisted'].includes(route) || p?.protocol!==protocol || !uuid(p.id) || !peer(p.challenge)) return;
   if (p.vote) {
     const finish=pending.get(from+p.challenge);
     if (p.vote.data?.node===from) finish?.(p.vote);
     return;
   }
-  if (!net.getState().connected.includes(from) || last.get(from)>Date.now()-100) return;
+  if (!net.getState().onlinePeers.includes(from) || last.get(from)>Date.now()-100) return;
   if (last.size>64) last.clear();
   last.set(from,Date.now());
   const [{identity},release]=await Promise.all([signingContext(),localRelease()]);
   const {id,challenge}=p;
   const vote=await signed(identity,{type:'vote',node:identity.id,id,challenge,at:Date.now(),work:identity.work,
     commission:commissionAddress,release});
-  await sendDirect(from,{protocol,id,challenge,vote});
+  await sendPeer(from,{protocol,id,challenge,vote});
 }
 net.onMessage(m=>incoming(m).catch(()=>{}));
 
@@ -35,9 +35,9 @@ function ask(node,id,challenge) {
   return new Promise(resolve=>{
     const key=node+challenge;
     const finish=vote=>{clearTimeout(timer);pending.delete(key);resolve(vote);};
-    const timer=setTimeout(()=>finish(),limit);
+    const timer=setTimeout(()=>finish(),net.getState().assisted.includes(node)?13000:limit);
     pending.set(key,finish);
-    sendDirect(node,{protocol,id,challenge}).catch(()=>finish());
+    sendPeer(node,{protocol,id,challenge}).catch(()=>finish());
   });
 }
 // Cada participante consulta diretamente o endpoint. Nunca aceitar uma resposta
@@ -65,7 +65,7 @@ async function nodeBallot(record,id,challenge,client,provider) {
   return {role:'node',who:b.node,commission:b.commission,release:b.release};
 }
 export async function collect(id,client,provider,tag='',engine) {
-  const {connected,status,host}=net.getState();
+  const {onlinePeers:connected,status,host}=net.getState();
   const challenge=await challengeFor(id,client,provider,tag);
   const nodes=selectWitnesses(connected.filter(n=>![client,provider].includes(n)),engine);
   const [release,boot,answers]=await Promise.all([localRelease(),bootstrap(status==='online'?host:null,challenge),

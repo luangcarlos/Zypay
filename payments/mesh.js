@@ -1,4 +1,4 @@
-import { preferPeer, sendDirect } from '../p2p/app.js';
+import { preferPeer, sendPeer } from '../p2p/app.js';
 import { hasPaymentLink } from '../integrations/service.js';
 import { address, check, digest, peer, valid, uuid } from './rules.js';
 import { signed, verify, validateBlock, offender, validateReport } from './journal.js';
@@ -8,10 +8,10 @@ import { inspectFee } from './celo.js';
 const net = window.ZypayP2P;
 const pause = ms => new Promise(done=>setTimeout(done,ms));
 const protocol = 'zy-pay-1';
-export const send = (node, body) => sendDirect(node,{protocol,...body});
-export const connected = node => net.getState().connected.includes(node);
+export const send = (node, body) => sendPeer(node,{protocol,...body});
+export const connected = node => net.getState().onlinePeers.includes(node);
 const flood = (body,except) => {
-  for (const node of net.getState().connected) if (node !== except) send(node,body).catch(()=>{});
+  for (const node of net.getState().onlinePeers) if (node !== except) send(node,body).catch(()=>{});
 };
 const key = d => d.node + '/' + d.id;
 export class Mesh {
@@ -42,8 +42,9 @@ export class Mesh {
     const now = Date.now();
     for (const [k,r] of this.list) if (r.data.expires < now) this.list.delete(k);
     for (const [k,t] of this.recent) if (t < now) this.recent.delete(k);
-    const peers = new Set(net.getState().connected);
+    const state=net.getState(), peers = new Set(state.onlinePeers);
     for (const node of peers) if (!this.previousPeers.has(node)) {
+      if (state.assisted.includes(node)) continue;
       for (const {block} of this.e.state.blocks.slice(-8)) send(node,{action:'block',block}).catch(()=>{});
       for (const proof of this.e.state.proofs.slice(-8)) send(node,{action:'proof',proof}).catch(()=>{});
       for (const report of this.e.state.reports.slice(-8)) send(node,{action:'report',report}).catch(()=>{});
@@ -78,7 +79,7 @@ export class Mesh {
       return;
     }
   }
-  // Só o convite de conexão (sem endereço, valor ou código PIX) admite outras rotas.
+  // Só o convite sem dados de pagamento admite a fila comum de mensagens.
   async connect(node, ref, action) {
     const order = action!=='open' && this.e.order(ref);
     const settling = order?.peer===node && this.e.canSettle(order);
@@ -86,9 +87,9 @@ export class Mesh {
     preferPeer(node);
     if (!connected(node)) {
       net.send(node,{protocol,action:'invite',ref}).catch(()=>{});
-      for (let i=0;i<48 && !connected(node) && this.e.active();i++) await pause(250);
+      for (let i=0;i<120 && !connected(node) && this.e.active();i++) await pause(250);
     }
-    check(this.e.active() && connected(node),'Não foi possível conectar diretamente ao outro dispositivo.');
+    check(this.e.active() && connected(node),'Não foi possível confirmar uma sessão com o outro dispositivo.');
   }
   async request(node, ref, action, body) {
     await this.connect(node,ref,action);
@@ -145,7 +146,7 @@ export class Mesh {
         preferPeer(from);
       return;
     }
-    if (route !== 'direct') return;
+    if (route !== 'direct' && route !== 'assisted') return;
     if (p.action==='cases') return serveCases(from,p,this.e.state.reports);
     if (p.reply) {
       const task = this.waiting.get(p.reply);

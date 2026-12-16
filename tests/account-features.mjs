@@ -65,6 +65,8 @@ try {
   await click(t,'#settings-tab-1');
   const address=await t.run('walletAddress.value');
   await go(t,'Início');
+  assert.equal(await t.run("document.querySelector('.wallet strong').textContent"),'••••••');
+  await click(t,'.wallet-top button');
   await until(()=>t.run("document.querySelector('.wallet strong').textContent.includes('10,00')"),'saldo em reais');
   assert.match(await t.run("document.querySelector('.wallet>small').textContent"),/2,00 USDC/);
   await click(t,'.wallet-top button');

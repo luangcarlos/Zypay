@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { verifyRelease } from '../payments/release.js';
 import { commissionAddress } from '../payments/rules.js';
 
-const base='http://localhost/Zypay2/';
+const base=process.env.ZYPAY_TEST_BASE||'http://localhost/Zypay2/app/';
 const headers={redirect:'error',credentials:'omit',cache:'no-store'};
 const load=async file=>{
   const response=await fetch(base+file,{...headers,signal:AbortSignal.timeout(10000)});

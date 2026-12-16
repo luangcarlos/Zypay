@@ -5,6 +5,7 @@ import { advertise, verifyCard, encryptSignal, decryptSignal } from './protocol.
 import { MAX_LINKS, MIN_LINKS, targets } from './topology.js';
 import { Link } from './rtc.js';
 import { Messages } from './messages.js';
+import { Sessions } from './sessions.js';
 
 const fresh = card => card && card.at >= Date.now() - 40000;
 
@@ -20,12 +21,14 @@ export class Network {
     this.verified = new Set((store.verified || []).filter(url => this.boots.has(url)));
     this.links = new Map();
     this.retry = new Map();
+    this.waitingOffers = new Map();
     this.seen = new Map();
     this.publish = publish;
     this.quality = new Quality(store.quality);
     this.rtcAvailable = typeof RTCPeerConnection === 'function';
     this.messages = new Messages(this, notify);
     this.bootstrap = new Bootstrap(this);
+    this.sessions = new Sessions(this);
     for (const url of [primary, ...seeds]) this.rememberBoot(url);
   }
 
@@ -50,6 +53,7 @@ export class Network {
         }).catch(() => {});
       }
       this.reconcile();
+      this.sessions.tick(now);
     }, 2000);
   }
 
@@ -91,10 +95,13 @@ export class Network {
   }
 
   get state() {
+    const connected = [...this.links.values()].filter(link => link.ready).map(link => link.id);
+    const assisted = [...this.sessions.rows.keys()].filter(id => this.sessions.ready(id))
+      .slice(0,MAX_LINKS-connected.length);
     return {
       id: this.id, host: this.bootstrap.url, preferred: this.bootstrap.preferred, status: this.bootstrap.state, enabled: this.bootstrap.enabled,
       bootstraps: [...this.boots], manual:[...this.bootstrap.manual], registered: this.cards.size, slots: this.links.size,
-      active: this.activeIds(), connected: [...this.links.values()].filter(link => link.ready).map(link => link.id),
+      active: this.activeIds(), connected, assisted, onlinePeers:[...connected,...assisted],
       checkedBootstraps: [...this.bootstrap.checked].filter(([, until]) => until > Date.now()).map(([url]) => url),
       pending: this.messages.outbox.size,
       quality: Object.fromEntries([...this.links.keys(), ...this.boots].map(id => [id, this.quality.rows.get(id)])),
@@ -129,8 +136,8 @@ export class Network {
       this.bootstrap.stop();
       this.log('Bootstrap pausado manualmente.');
     } else if (action === 'send') {
-      const { connected, active } = this.state;
-      const targets = [...new Set([...connected, ...active])].slice(0, MAX_LINKS);
+      const { onlinePeers, active } = this.state;
+      const targets = [...new Set([...onlinePeers, ...active])].slice(0, MAX_LINKS);
       if (!targets.length) return this.log('Nenhum nó ativo para o teste.');
       const token = crypto.randomUUID();
       this.log('Teste iniciado para ' + targets.length + ' nó(s). ZYPAY-TEST-' + token);
@@ -287,9 +294,18 @@ export class Network {
   reconcile() {
     if (this.closed || !this.rtcAvailable || !this.card || !this.bootstrap.enabled) return;
     const { preferred, reserve } = this.plan();
-    // Um único iniciador para cada par regular impede ofertas simultâneas.
+    // O menor ID inicia primeiro. Se a oferta nunca chegar, o outro lado
+    // também pode abrir a negociação, mesmo numa rede de apenas dois nós.
+    const now=Date.now();
+    for (const id of this.waitingOffers.keys())
+      if (!preferred.has(id) || this.links.has(id)) this.waitingOffers.delete(id);
     for (const id of preferred) {
-      if (this.id >= id || this.retry.has(id) || this.links.has(id)) continue;
+      if (this.retry.has(id) || this.links.has(id)) continue;
+      if (this.id > id) {
+        if (!this.waitingOffers.has(id)) this.waitingOffers.set(id,now+14000);
+        if (this.waitingOffers.get(id)>now) continue;
+        this.waitingOffers.delete(id);
+      }
       this.reserve(id, preferred)?.negotiate();
     }
     // Se um vizinho falha, procurar um substituto antes da próxima tentativa.
@@ -338,10 +354,13 @@ export class Network {
     if (this.closed || !this.bootstrap.enabled || typeof ticket !== 'string' ||
         !/^[0-9a-f-]{36}$/.test(ticket) || typeof sdp !== 'string' || sdp.length > 23000) return;
     const link = this.links.get(id);
-    if (type === 'answer' && link && link.ticket === ticket && link.pc.signalingState === 'have-local-offer') {
-      await link.pc.setRemoteDescription({ type, sdp }).catch(() => link.drop());
+    if (type === 'ice' && link?.ticket===ticket) {
+      link.addCandidates(sdp);
+    } else if (type === 'answer' && link?.ticket===ticket) {
+      await link.answer(sdp);
     } else if (type === 'offer') {
       if (link) {
+        if (link.ticket === ticket && link.pc.localDescription?.type==='answer') link.repeat();
         if (link.opened || link.ticket === ticket || this.id < id) return;
         link.drop(false);
       }

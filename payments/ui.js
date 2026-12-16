@@ -385,10 +385,10 @@ export function paymentUI({access,render,back,toast,ask,movements,refresh,field}
   return {start,end,leave,review,receivePage,receive,pendingHtml,offersHtml,pixAvailability,marketReview,
     engine:()=>engine,
     balance:async()=>balance(access.account.address),
-    valuation(amount) {
-      const rate=currentPrice(engine);
+    valuation(amount,lastPrice) {
+      const rate=currentPrice(engine) || (lastPrice ? {price:lastPrice} : null);
       return {brl:rate||amount===0 ? brl(centsFor(amount,rate?.price||0)):'Cotação indisponível',
-        usdc:usdc(amount),source:rate?.source||''};
+        usdc:usdc(amount),price:rate?.price,source:rate?.source||''};
     },
     exchange:()=>exchange(engine),
     forms:{authorizePayment:authorize,pixRequest},

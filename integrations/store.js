@@ -62,6 +62,16 @@ async function decrypt(owner, { key, iv, ciphertext }) {
 // integrações são gravados juntos, evitando duas instituições ativas entre abas.
 export async function accessStore(owner, callback, writeChanges = false) {
   if (!/^\d{12}$/.test(owner)) throw new IntegrationError('Entre novamente na sua conta.');
+  return accessRecord(owner,callback,writeChanges,true);
+}
+
+// A tela inicial usa outro registro, outra chave e outro bloqueio por carteira.
+export async function homeStore(account,callback,writeChanges=false) {
+  if (!/^\d{12}$/.test(account.id) || !/^0x[0-9a-f]{40}$/i.test(account.address)) throw new IntegrationError();
+  return accessRecord('home:'+account.id+':'+account.address.toLowerCase(),callback,writeChanges,false);
+}
+
+async function accessRecord(owner,callback,writeChanges,broadcast) {
   try {
     const output = await navigator.locks.request(name + ':' + owner, async () => {
       const db = await open();
@@ -79,7 +89,7 @@ export async function accessStore(owner, callback, writeChanges = false) {
         db.close();
       }
     });
-    if (writeChanges) {
+    if (broadcast && writeChanges) {
       channel?.postMessage(owner);
       notify(owner);
     }

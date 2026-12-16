@@ -17,3 +17,6 @@ private/
 .idea/
 .DS_Store
 Thumbs.db
+downloads/*.zip
+!downloads/Zypay.zip
+!downloads/Zypay-bootstrap.zip

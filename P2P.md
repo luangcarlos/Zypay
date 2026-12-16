@@ -13,7 +13,7 @@ Para oferecer [a lista pública de denúncias](fraudes.html), hospede a distribu
 ## Operação
 
 - **Endereços bootstrap encontrados** conta os endereços registrados, incluindo o local e os descobertos. A disponibilidade do servidor atual aparece no indicador acima.
-- **Nós registrados** conta IDs de terceiros verificados, inclusive os que já saíram. **Nós conectados** conta somente os canais WebRTC abertos e utilizáveis. Negociações pendentes ocupam vaga, sem entrar no contador.
+- **Nós registrados** conta IDs de terceiros verificados, inclusive os que já saíram. **Nós conectados** conta pares distintos com WebRTC aberto ou sessão cifrada via bootstrap confirmada pelo outro nó. O recebimento de um anúncio ou de uma resposta HTTP não confirma uma conexão.
 - Edite **Endereço do bootstrap padrão** e clique em **Salvar padrão e conectar**. A preferência fica no IndexedDB mesmo quando o serviço está fora do ar. A preferência inicial é https://app.zypay.com.br/p2p/bootstrap.php. O bootstrap da própria instalação entra automaticamente como alternativa, inclusive em subdiretórios. A conexão P2P usa servidores alternativos, mas a credencial do Asaas permanece vinculada ao servidor autorizado ao salvá-la. Em caso de falha, ele usa outro servidor conhecido e verifica o retorno do padrão a cada 15 segundos, na próxima consulta. **Desconectar bootstrap** pausa a reconexão automática até a próxima conexão manual ou reinicialização da rede. Os canais abertos continuam disponíveis.
 - **Enviar mensagem de teste** usa até cinco destinatários ativos, priorizando vizinhos diretos. Quando há um bootstrap conectado e um destinatário conhecido com presença recente, o botão funciona inclusive com zero canais WebRTC. Compare o identificador do teste nos logs. Cada recibo indica o nó e a rota da primeira entrega.
 - O IndexedDB guarda as chaves privadas não exportáveis, o diretório histórico, os endereços, o servidor padrão escolhido e até 300 linhas de log. Limpar os dados do site remove essa identidade. Ela identifica a instalação no navegador e independe da conta ou carteira.
@@ -25,7 +25,7 @@ O PHP requer versão 8.1 ou posterior, OpenSSL e escrita em um diretório tempor
 
 Use HTTPS com certificado válido fora de localhost. Para o PHP validar o destino assinado, o host, o caminho e o esquema que ele recebe devem corresponder à URL externa. Em proxy reverso, configure esses dados no servidor confiável. O cliente recusa redirecionamentos, credenciais na URL e parâmetros de consulta. HTTP só é aceito para desenvolvimento em loopback.
 
-O cliente local usa candidatos ICE locais. Em outras origens, a configuração padrão consulta o STUN do Google para tentar conexões diretas. A troca de mensagens funciona sem TURN. Quando o navegador ou a rede impede o WebRTC, o PHP entrega os envelopes por meio das consultas periódicas. Atualize o cliente e todas as cópias de `bootstrap.php` em conjunto para habilitar essa rota.
+Quando ambos os nós usam bootstraps em loopback, a conexão usa candidatos ICE locais. Para rotas públicas, inclusive a partir de localhost, o navegador consulta os serviços STUN do Google e da Cloudflare. A troca de mensagens funciona sem TURN. Quando o navegador ou a rede impede o WebRTC, o PHP entrega os envelopes por meio das consultas periódicas. Atualize o cliente e todas as cópias de `bootstrap.php` em conjunto para habilitar essa rota.
 
 ## Entrega de mensagens
 
@@ -61,7 +61,7 @@ if (destino) {
 // Chamar cancelar() ao remover o receptor.
 ```
 
-`active` lista os IDs com presença recente ou canal ativo. `connected` lista só os canais diretos. A rota do recibo representa a primeira entrega observada pelo destino, mesmo quando o recibo de volta passou por outro caminho.
+`active` lista os IDs com presença recente ou canal ativo. `connected` lista só os canais diretos. `assisted` lista as sessões cifradas confirmadas pelo bootstrap e `onlinePeers` reúne os dois grupos sem repetição. A rota do recibo representa a primeira entrega observada pelo destino, mesmo quando o recibo de volta passou por outro caminho.
 
 O campo `pending` de `getState()` conta envios pendentes. `quality` traz latência média de ida e volta em milissegundos (`rtt`), pontuação e horário de atualização. `checkedBootstraps` contém apenas os serviços com verificação recente.
 
@@ -106,6 +106,8 @@ node tests/scale.mjs --apache --chrome --sustain
 
 Para outro executável do Chrome, defina `ZYPAY_BROWSER`. Os testes iniciam servidores PHP em portas locais temporárias. O teste de navegador usa perfis isolados e verifica os indicadores, canais reais, histórico propagado, troca de servidor, recarga, troca de aba responsável, reposição de vizinhos e envio sem bootstrap. A simulação de topologia até 512 participantes verifica as regras de seleção, sem simular a carga de 512 navegadores.
 
+`node tests/ice.mjs` testa candidatos tardios e recuperação de resposta perdida. `node tests/assisted.mjs` bloqueia a abertura direta, verifica a sessão alternativa e o retorno ao WebRTC. `node tests/payments.mjs --assisted` simula liquidação sem WebRTC.
+
 O teste de mensagens examina as três rotas, bloqueia o WebRTC nos perfis de teste e simula a perda seletiva de mensagens e recibos. Usa servidores PHP reais em loopback. Não reproduz os diferentes equipamentos NAT e firewalls de redes externas.
 
 O teste de resiliência simula uma queda e limita a banda e a latência pelo Chrome. A opção `--stun` acrescenta uma consulta ao STUN externo. Um candidato `srflx` confirma a resposta do serviço, sem comprovar conectividade entre operadoras.
@@ -114,4 +116,4 @@ O teste de escala usa 640 identidades assinadas com 12 requisições simultânea
 
 ## Pagamentos
 
-O protocolo [Zypay de pagamentos](PAGAMENTOS.md) usa a identificação e os canais da malha. A negociação exige WebRTC direto. O convite de conexão pode usar as rotas de mensagens cifradas. A ação asaas-pix atende a instituição de pagamento pela rota autorizada, separada da descoberta P2P.
+O protocolo [Zypay de pagamentos](PAGAMENTOS.md) usa a identificação e os canais da malha. A negociação usa WebRTC direto ou uma sessão assistida autenticada entre os dois nós. O convite de conexão pode usar as rotas de mensagens cifradas. A ação asaas-pix atende a instituição de pagamento pela rota autorizada, separada da descoberta P2P.

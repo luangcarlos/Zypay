@@ -28,14 +28,17 @@ export async function verifyRelease(raw,load=read) {
     'auth/accounts.js','auth/wallet.js','auth/hash-worker.js','auth/order-worker.js','integrations/store.js',
     'payments/engine.js','payments/celo.js','payments/vote.js','payments/signer.js','payments/journal.js',
     'payments/rpc.js','payments/pix.js','payments/risk.js','payments/majority.js','p2p/trust.js',
-    'payments/rules.js','payments/release.js','p2p/bootstrap.php','p2p/files.php']) check(peer(files[path]),invalid);
+    'payments/rules.js','payments/release.js','p2p/sessions.js','p2p/bootstrap.php','p2p/files.php']) check(peer(files[path]),invalid);
   const paths=Object.keys(files);
   check(paths.length<=128 && paths.every(p=>/^(?:[\w-]+\/)*[\w.-]+\.(?:m?js|php|html|webmanifest|png)$/.test(p)),invalid);
   const queue=paths.filter(p=>p==='index.php' || !p.endsWith('.php'));
   await Promise.all(Array.from({length:5},async()=>{
     while (queue.length) {
       const p=queue.shift();
-      check(await hash(await load(p))===files[p],invalid);
+      if (await hash(await load(p))===files[p]) continue;
+      // Alguns CDNs recodificam PNGs. A cópia precisa ter o mesmo hash assinado.
+      check(/^pwa\/icon-(180|192|512)\.png$/.test(p) &&
+        await hash(await load(p+'.bin'))===files[p],invalid);
     }
   }));
   return hash(raw);
