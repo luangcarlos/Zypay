@@ -59,7 +59,7 @@ foreach (['nonce', 'session'] as $field) {
     check(is_string($req[$field] ?? null) && preg_match('/^[a-f0-9-]{36}$/D', $req[$field]));
 }
 $action = $req['action'] ?? '';
-check(in_array($action, ['sync', 'signal', 'relay', 'leave', 'directory', 'asaas-status', 'asaas-pix'], true));
+check(in_array($action, ['sync', 'signal', 'relay', 'leave', 'directory', 'publish', 'asaas-status', 'asaas-pix'], true));
 $card = $req['card'] ?? null;
 $id = $card['id'] ?? null;
 check(is_array($card) && count($card) === 7 && validId($id));
@@ -235,9 +235,16 @@ if ($action === 'leave') {
     }, true);
     if ($relay) $result['queued'] = true;
 } else {
+    if ($action === 'publish') {
+        // O nó publica no índice da sua faixa em qual bootstrap está. O endereço é assinado no anúncio.
+        check(preg_match('#^https?://[^\s]+/p2p/bootstrap\.php$#D', $card['via']) === 1);
+        indexNode($card, $now, $group);
+        reply(200, $result + ['indexed' => true]);
+    }
     if ($action === 'directory' && isset($req['find'])) {
         check(validId($req['find']) && $req['find'] !== $id);
-        reply(200, $result + ['found' => activeCard($req['find'],$now)]);
+        $found = activeCard($req['find'], $now);
+        reply(200, $result + ['found' => $found] + ($found ? [] : ['home' => indexedHome($req['find'], $now)]));
     }
     $after = $req['after'] ?? '';
     $since = $req['since'] ?? 0;

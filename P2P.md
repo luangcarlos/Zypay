@@ -103,7 +103,9 @@ Até seis participantes ativos, o objetivo é ligar cada par. A partir de sete, 
 
 ## DHT (fase 2 do plano de escala)
 
-`p2p/dht.js` implementa a tabela Kademlia (IDs de 256 bits, distância XOR, baldes de 20 contatos, no máximo 2 por bootstrap em cada balde, preferência por contatos antigos com reserva) e a busca iterativa por 3 caminhos disjuntos (S/Kademlia). O anúncio do alvo é verificável por si só, então um caminho que o encontre basta. `node tests/dht.mjs` usa esse código numa rede simulada: 100 mil nós (ou 1 milhão com `ZYPAY_DHT_SIZES=1000000`) com busca em até 3 rodadas no p99, 20% de saída sem aviso e um ataque Eclipse com 20% de nós maliciosos e 64 IDs colados na vítima, em que a vítima é encontrada em todas as buscas com caminhos disjuntos e em cerca de 25% com um caminho só. A tabela ainda não está ligada à rede.
+`p2p/dht.js` implementa a tabela Kademlia (IDs de 256 bits, distância XOR, baldes de 20 contatos, no máximo 2 por bootstrap em cada balde, preferência por contatos antigos com reserva) e a busca iterativa por 3 caminhos disjuntos (S/Kademlia). O anúncio do alvo é verificável por si só, então um caminho que o encontre basta. `node tests/dht.mjs` usa esse código numa rede simulada: 100 mil nós (ou 1 milhão com `ZYPAY_DHT_SIZES=1000000`) com busca em até 3 rodadas no p99, 20% de saída sem aviso e um ataque Eclipse com 20% de nós maliciosos e 64 IDs colados na vítima, em que a vítima é encontrada em todas as buscas com caminhos disjuntos e em cerca de 25% com um caminho só. A tabela não guarda canais: no navegador só é possível consultar quem já tem canal aberto.
+
+As consultas viajam pelos bootstraps, cada um responsável por uma faixa de IDs. Os 3 bootstraps responsáveis por um ID são os 3 cujo SHA-256 do endereço fica mais perto do ID (XOR), entre os bootstraps do usuário e os divulgados já verificados. A cada 10 minutos, o nó publica nos responsáveis pela sua faixa em qual bootstrap está (`publish`). O índice só guarda esse endereço, por 15 minutos e no máximo 2.048 entradas por segmento, com a cota de IP das presenças novas. Para achar uma contraparte por ID, o cliente pergunta ao próprio bootstrap e aos 3 responsáveis em paralelo. Só vale o anúncio assinado pelo próprio nó e servido pelo bootstrap que ele declara. Um responsável que minta ou omita é coberto pelos outros dois, e um endereço desconhecido indicado pelo índice só é consultado depois de verificado. `node tests/index.mjs` usa 4 bootstraps PHP reais.
 
 ## Testes reproduzíveis
 
@@ -120,6 +122,7 @@ node tests/attacks.mjs
 node tests/stability.mjs
 node tests/quiet.mjs
 node tests/dht.mjs
+node tests/index.mjs
 node tests/gossip.mjs
 node tests/browser.mjs
 node tests/preferred.mjs
