@@ -70,7 +70,18 @@ O campo `pending` de `getState()` conta envios pendentes. `quality` traz latênc
 - **Admissão.** O navegador busca uma vez um número que produza 12 bits iniciais zero no SHA-256 vinculado ao ID. O PHP e os pares conferem o resultado e a assinatura. Isso encarece a criação em massa, mas um operador com muitos IPs ou recursos computacionais ainda pode criar várias identidades.
 - **Cotas.** Antes da verificação criptográfica, o PHP limita cada IP ou prefixo IPv6 /64 a uma reserva de 120 requisições, recomposta em 5 segundos. A reserva de novas identidades é 24 por minuto. Ajuste as variáveis de ambiente `ZYPAY_IP_BURST` e `ZYPAY_JOIN_BURST` para redes compartilhadas. Por identidade, a reserva é de 48 requisições a cada 10 segundos. A reposição é contínua. O servidor responde com HTTP 429 quando a cota se esgota. Em proxy reverso, configure o servidor para preencher `REMOTE_ADDR` com a origem real usando apenas proxies confiáveis.
 - **Bootstraps.** O cliente aceita a origem do aplicativo, URLs configuradas em `seeds`, endereços escolhidos manualmente e origens HTTPS autorizadas em `trustedOrigins`. Em loopback, também permite outras portas no mesmo nome, esquema e caminho. Antes de enviar dados assinados, exige que o serviço devolva um desafio aleatório, o endereço correto e a identificação do protocolo. A validação vale cinco minutos. Ela comprova compatibilidade. A confiança no operador depende da configuração e do HTTPS. Esta abordagem segue as recomendações de [destinos permitidos da OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html).
-- **Reputação.** Somente medições locais entram na pontuação. Cada canal mede a latência a cada 15 segundos. Respostas válidas melhoram a nota, falhas a reduzem e violações podem isolar o par por um minuto. Os últimos 512 registros são persistidos. A escolha de substitutos, retransmissores e servidores alternativos prioriza histórico e latência sem desfazer a vizinhança principal do anel.
+- **Atestação contra Eclipse.** Um anúncio recebido apenas de outro nó não entra no anel enquanto o bootstrap estiver online. O cliente consulta o bootstrap declarado no anúncio (até 20 consultas por minuto) e só considera a identidade ativa depois da confirmação, válida por 5 minutos. Anúncios entregues pelo próprio bootstrap já contam como confirmados. Sem bootstrap disponível, a malha continua com os anúncios recentes.
+- **Diversidade de vizinhos.** O dispositivo guarda a data em que viu cada identidade pela primeira vez (até 8.192). Identidades jovens (menos de 30 minutos) ou anunciadas por bootstraps divulgados pela rede ocupam no máximo duas das cinco vagas preferidas quando há alternativas antigas. Até dois vizinhos antigos e estáveis, abertos há mais de 10 minutos, ficam salvos como âncoras e voltam a ser preferidos após reinícios. Em redes novas, onde todos são jovens, o anel original não muda.
+- **Cotas por vizinho.** Cada canal tem reservas próprias para verificar anúncios (256, mais 32 por segundo), aceitar identidades nunca vistas (512, mais 4 por segundo), encaminhar pacotes de terceiros (48, mais 12 por segundo) e anunciar bootstraps desconhecidos (4 por minuto). As tabelas de deduplicação descartam os registros mais antigos em vez de parar o roteamento quando enchem.
+- **Reputação.** Somente medições locais entram na pontuação. Cada canal mede a latência a cada 15 segundos. Respostas válidas melhoram a nota, falhas a reduzem e violações podem isolar o par por um minuto. Na reincidência, o isolamento passa para 5, 25 e 125 minutos. Os últimos 512 registros são persistidos. A escolha de substitutos, retransmissores e servidores alternativos prioriza histórico e latência sem desfazer a vizinhança principal do anel.
+
+## Bootstraps divulgados pela rede
+
+Quem hospeda um bootstrap próprio salva o endereço em **Configurações → P2P**. O nó continua conhecendo o bootstrap padrão e os demais endereços salvos. Ao abrir canais, ele informa o novo servidor aos vizinhos, que repassam o endereço depois de verificá-lo. Cada nó sonda no máximo um endereço desconhecido a cada 20 segundos, exige o desafio aleatório, a mesma versão assinada e a mesma carteira de comissão, e guarda até 32 servidores divulgados, no máximo 2 por domínio. Um endereço incompatível fica bloqueado por uma hora e três falhas seguidas o retiram da lista. Servidores divulgados servem para descoberta, sinalização e mensagens cifradas. Eles nunca ficam elegíveis para a credencial do Asaas, que continua exigindo a confirmação do usuário.
+
+## Estabilidade das conexões
+
+Quando a rota de um canal WebRTC já aberto falha, o nó de menor ID faz um reinício ICE pela sinalização cifrada, sem fechar o canal de dados. O outro lado responde uma vez e repete a mesma resposta se a oferta chegar de novo. O canal só é descartado se a rota não voltar em 20 segundos. O nó de maior ID espera a oferta do outro lado por até 9 segundos antes de iniciar a negociação.
 
 ## Funcionamento e escala
 
@@ -101,6 +112,9 @@ php -l api/index.php
 php -l p2p/files.php
 node tests/protocol.mjs
 node tests/defenses.mjs
+node tests/attacks.mjs
+node tests/stability.mjs
+node tests/gossip.mjs
 node tests/browser.mjs
 node tests/preferred.mjs
 node tests/messages.mjs

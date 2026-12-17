@@ -132,6 +132,63 @@ function remoteGroup(): string
     return hash('sha256', strlen($ip) === 16 ? substr($ip, 0, 8) : $ip);
 }
 
+// Faixa maior de rede (IPv4 /24, IPv6 /48). Dificulta que um único provedor ou
+// bloco alugado crie muitas identidades (Sybil) trocando apenas o último octeto.
+function remoteSubnet(): string
+{
+    $ip = inet_pton($_SERVER['REMOTE_ADDR'] ?? '');
+    check($ip !== false, 403);
+    return hash('sha256', 'subnet:' . (strlen($ip) === 16 ? substr($ip, 0, 6) : substr($ip, 0, 3)));
+}
+
+// Proteção de disco. Sem espaço livre mínimo, novas presenças, filas e consultas
+// são recusadas antes de gravar, preservando as reservas de pagamento existentes.
+function checkDisk(): void
+{
+    static $ok;
+    if ($ok) return;
+    $free = @disk_free_space(storageRoot());
+    $minimum = configuredLimit('ZYPAY_MIN_FREE_MB', 64) * 1048576;
+    if ($free !== false && $free < $minimum) {
+        header('Retry-After: 30');
+        reply(507);
+    }
+    $ok = true;
+}
+
+// Descarte de carga opcional (DDoS). Com ZYPAY_MAX_LOAD definido, novas entradas
+// e sondagens são adiadas enquanto a carga média do servidor estiver acima do teto.
+// Sessões já registradas continuam renovando presença e recebendo envelopes.
+function checkLoad(): void
+{
+    $limit = getenv('ZYPAY_MAX_LOAD');
+    if (!is_string($limit) || !is_numeric($limit) || (float)$limit <= 0 || !function_exists('sys_getloadavg')) return;
+    $load = @sys_getloadavg();
+    if (is_array($load) && isset($load[0]) && $load[0] > (float)$limit) {
+        header('Retry-After: 15');
+        reply(503);
+    }
+}
+
+// Rotatividade de identidades (whitewashing). Limita IDs distintos por origem em
+// uma hora, independentemente da recomposição por minuto da cota de entrada.
+function checkChurn(string $group, string $id, int $now): void
+{
+    $limit = configuredLimit('ZYPAY_IDS_PER_HOUR', 240);
+    $short = substr(hash('sha256', $id), 0, 16);
+    segment('churn-' . substr($group, 0, 4), function (&$rows) use ($group, $short, $now, $limit) {
+        foreach ($rows as $key => $ids) {
+            $rows[$key] = array_filter($ids, fn($t) => $t > $now - 3600000);
+            if (!$rows[$key]) unset($rows[$key]);
+        }
+        $ids = $rows[$group] ?? [];
+        if (isset($ids[$short])) return;
+        if (count($ids) >= $limit || (!isset($rows[$group]) && count($rows) >= 256)) throttle();
+        $ids[$short] = $now;
+        $rows[$group] = $ids;
+    });
+}
+
 function throttle(): never
 {
     header('Retry-After: 5');
@@ -148,18 +205,18 @@ function consume(array &$entry, int $now, int $capacity, int $period): void
 }
 
 // Antes de fazer trabalho criptográfico e, separadamente, ao admitir identidades.
-function checkSource(string $group, int $now, ?string $newId = null): void
+function checkSource(string $group, int $now, ?string $newId = null, ?int $capacity = null): void
 {
     $join = $newId !== null;
     $name = ($join ? 'joins-' : 'ip-') . substr($group, 0, 2) . directorySuffix($group);
-    segment($name, function (&$rows) use ($group, $now, $join, $newId) {
+    segment($name, function (&$rows) use ($group, $now, $join, $newId, $capacity) {
         $rows = array_filter($rows, fn($r) => $r['at'] > $now - 120000);
         if (!isset($rows[$group]) && count($rows) >= 1024) throttle();
         $row = $rows[$group] ?? [];
         if ($join) {
             $row['known'] = array_filter($row['known'] ?? [], fn($t) => $t > $now - 60000);
             if (isset($row['known'][$newId])) return;
-            consume($row, $now, configuredLimit('ZYPAY_JOIN_BURST', 24), 60000);
+            consume($row, $now, $capacity ?? configuredLimit('ZYPAY_JOIN_BURST', 24), 60000);
             $row['known'][$newId] = $now;
         } else {
             consume($row, $now, configuredLimit('ZYPAY_IP_BURST', 120), 5000);
@@ -234,7 +291,14 @@ function registerNode(array $card, string $session, int $now, string $group): vo
         $peers = array_filter($peers, fn($p) => $p['seen'] > $now - PRESENCE_MS);
         check(isset($peers[$id]) || count($peers) < 256, 503);
         $old = $peers[$id] ?? null;
-        if (!$old) checkSource($group, $now, $id);
+        if (!$old) {
+            // Nova presença: carga, disco, cota do IP, cota da faixa de rede e rotatividade.
+            checkLoad();
+            checkDisk();
+            checkSource($group, $now, $id);
+            checkSource(remoteSubnet(), $now, $id, configuredLimit('ZYPAY_SUBNET_JOIN_BURST', 96));
+            checkChurn($group, $id, $now);
+        }
         if ($old && ($old['seen'] > $now || $old['card']['at'] > $card['at'])) return;
         $updated = $old && $old['card'] === $card ? $old['updated'] : $now;
         $peers[$id] = ['card' => $card, 'session' => $session, 'seen' => $now, 'updated' => $updated];
@@ -342,6 +406,7 @@ function mailbox(string $to, callable $fn, bool $write = false): void
         $fn($empty);
         return;
     }
+    if ($write) checkDisk();
     segment($name, function (&$boxes) use ($to, $fn, $now) {
         foreach ($boxes as $id => $box) {
             foreach ($box as $kind => $items) {

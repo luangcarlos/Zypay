@@ -10,8 +10,8 @@ const node=(file,...args)=>run(app,process.execPath,file,...args);
 node('tools/sign-release.mjs');
 node('tools/package.mjs');
 node('../apk/sync-web.mjs');
-for (const test of ['packages','protocol','hardening','payment-rules','rpc-proof','payment-security','auth','account-features',
-  'authorization','ice','groups','federation','pwa','payments'])
+for (const test of ['packages','protocol','attacks','stability','hardening','payment-rules','rpc-proof','payment-security','auth','account-features',
+  'authorization','ice','groups','federation','gossip','pwa','payments'])
   node('tests/'+test+'.mjs');
 node('tests/ice.mjs','--lost-candidate');
 node('tests/payments.mjs','--assisted');

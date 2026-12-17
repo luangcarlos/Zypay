@@ -46,7 +46,7 @@ try {
 } finally { quota.close(); }
 
 // Os 640 perfis usam o mesmo IP somente neste processo de teste.
-const env = { ZYPAY_IP_BURST: '5000', ZYPAY_JOIN_BURST: '1000' };
+const env = { ZYPAY_IP_BURST: '5000', ZYPAY_JOIN_BURST: '1000', ZYPAY_SUBNET_JOIN_BURST: '1000', ZYPAY_IDS_PER_HOUR: '2000' };
 const windowed=process.argv.includes('--window');
 if (windowed) env.ZYPAY_DIRECTORY_WINDOW='1';
 const ring=clients.map(c=>c.id).sort();

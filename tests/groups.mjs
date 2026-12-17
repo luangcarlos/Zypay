@@ -10,7 +10,7 @@ while(groups.some(g=>g.length<4)){
   const peers=groups[group(me.id)];
   if (peers.length<4) peers.push({...me,session:crypto.randomUUID()});
 }
-const server=await php(0,{ZYPAY_DIRECTORY_BITS:'3',ZYPAY_JOIN_BURST:'64',ZYPAY_IP_BURST:'500'});
+const server=await php(0,{ZYPAY_DIRECTORY_BITS:'3',ZYPAY_JOIN_BURST:'64',ZYPAY_SUBNET_JOIN_BURST:'256',ZYPAY_IP_BURST:'500'});
 const url=server.url+'p2p/bootstrap.php';
 async function request(me,fields={}) {
   const card=await advertise(me,url);

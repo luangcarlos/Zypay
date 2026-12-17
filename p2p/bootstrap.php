@@ -33,6 +33,7 @@ if (($envelope['zyApi']??null)===1) {
     apiCall($envelope,$now);
 }
 if (is_string($envelope['probe'] ?? null) && preg_match('/^[a-f0-9-]{36}$/D', $envelope['probe'])) {
+    checkLoad();
     if (isset($envelope['challenge'])) {
         check(is_string($envelope['challenge']) && preg_match('/^[a-f0-9]{64}$/D', $envelope['challenge']));
         $manifest = @file_get_contents(__DIR__ . '/release.json', false, null, 0, 65536);
@@ -220,6 +221,11 @@ if ($action === 'leave') {
         $slot = hash('sha256', $id . $to . $packet['iv']);
         if (isset($queue[$slot])) return;
         check(count($queue) < ($relay ? 16 : 24), 429);
+        // Um único remetente não ocupa toda a caixa do destinatário (DoS de sinalização).
+        // Sobram vagas para outros nós mesmo durante uma inundação.
+        $mine = 0;
+        foreach ($queue as $item) if (($item['packet']['from'] ?? '') === $id) ++$mine;
+        check($mine < ($relay ? 12 : 16), 429);
         $expires = min($now + 30000, $packet['at'] + 45000);
         $queue[$slot] = ['packet' => $packet, 'card' => $card, 'expires' => $expires];
     }, true);
