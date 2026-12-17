@@ -70,6 +70,7 @@ const payments = paymentUI({access,field,render:transferScreen,back:backTo,toast
       wireMovements();
     }
     if ($('statementList')) statementGo(statementPage);
+    notesRefresh();
   }
 });
 function enterAccount() {
@@ -753,7 +754,9 @@ Object.assign(paths, {
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'
 });
 let visualPage = '',
-  unread = false,
+  notesCleared = null,
+  notesOwner = null,
+  notesShown = [],
   filterPeriod = 'all',
   filterType = 'all',
   filterCurrency = 'all',
@@ -932,7 +935,7 @@ function headerVisual() {
     el.className = 'visual-tools';
     $('theme').before(el);
   }
-  el.innerHTML = `<button class="visual-icon" aria-label="Notificações" data-action="navigate|Notificações">${ico('bell')}${unread ? '<i class="unread-dot"></i>' : ''}</button>`;
+  el.innerHTML = `<button class="visual-icon" aria-label="Notificações" data-action="navigate|Notificações">${ico('bell')}${noteList().length ? '<i class="unread-dot"></i>' : ''}</button>`;
 }
 function balanceVisual() {
   const w = document.querySelector('.wallet');
@@ -998,6 +1001,62 @@ function balanceVisual() {
     refreshBalance();
   });
 }
+// Notificações: cada movimentação concluída ou com falha vira uma notificação.
+// Ao abrir a tela ela é lida e apagada (o id vai para notesCleared, guardado
+// cifrado no IndexedDB da conta); continua visível só até sair da tela ou
+// tocar em "Apagar notificações". Ordens em andamento ficam em "Em andamento".
+const NOTES_MAX = 2000;
+const noteId = t => t[5]?.id;
+function noteList() {
+  if (!notesCleared || notesOwner !== access.account?.id) return [];
+  return movements.filter(t => t[4] !== 'pending' && noteId(t) && !notesCleared.has(noteId(t)));
+}
+function notesLoad() {
+  const owner = access.account;
+  if (!owner || notesOwner === owner.id) return;
+  notesOwner = owner.id;
+  notesCleared = null;
+  homeStore(owner, state => state.notesCleared).catch(() => null).then(list => {
+    if (access.account?.id !== owner.id || notesOwner !== owner.id) return;
+    notesCleared = new Set(Array.isArray(list) ? list.filter(id => typeof id === 'string') : []);
+    notesRefresh();
+  });
+}
+function notesSave(ids) {
+  const owner = access.account;
+  if (!owner || !notesCleared || !ids.length) return;
+  for (const id of ids) notesCleared.add(id);
+  homeStore(owner, state => {
+    const list = new Set(Array.isArray(state.notesCleared) ? state.notesCleared : []);
+    for (const id of ids) list.add(id);
+    state.notesCleared = [...list].slice(-NOTES_MAX);
+  }, true).catch(() => {});
+}
+function notesRender() {
+  const box = $('notesList');
+  if (!box) return;
+  if (!notesCleared) {
+    box.innerHTML = listEmpty('bell', 'Carregando notificações', 'Aguarde um instante.');
+    return;
+  }
+  const fresh = noteList();
+  // Lidas ao aparecer na tela: já ficam apagadas para a próxima visita.
+  notesSave(fresh.map(noteId));
+  notesShown = [...fresh, ...notesShown];
+  box.innerHTML = notesShown.length
+    ? rows(notesShown) + '<button class="secondary" id="notesDelete" data-action="notesDelete">Apagar notificações</button>'
+    : listEmpty('bell', 'Nenhuma notificação', 'Avisos de pagamentos e recebimentos aparecerão aqui.');
+}
+function notesRefresh() {
+  if (visualPage === 'Notificações') notesRender();
+  headerVisual();
+}
+function notesDelete() {
+  notesSave(notesShown.map(noteId).filter(Boolean));
+  notesShown = [];
+  notesRender();
+  toastVisual('Notificações apagadas.');
+}
 function connectivityVisual() {
   $('visualOffline')?.remove();
   if (!navigator.onLine) {
@@ -1038,13 +1097,15 @@ function navigate(page) {
     wireMovements();
   }
   if (page === 'Notificações') {
-    unread = false;
-    $('screen').innerHTML = '<h2>Notificações</h2><div id="pendingOrders">'+payments.pendingHtml()+'</div><section class="panel">'+rows()+'</section>';
+    notesShown = [];
+    $('screen').innerHTML = '<h2>Notificações</h2><div id="pendingOrders">'+payments.pendingHtml()+'</div><section class="panel" id="notesList"></section>';
+    notesRender();
   }
   if (page === 'Sobre o Zypay') {
     $('screen').innerHTML=about();
     showVersion();
   }
+  notesLoad();
   headerVisual();
   connectivityVisual();
 }
@@ -1171,7 +1232,8 @@ function leaveAccount(automaticLock) {
   settingsTab = 'Backup';
   transferTab = 'Pagar';
   method = 'Zypay';
-  unread = false;
+  notesCleared = notesOwner = null;
+  notesShown = [];
   statementPage = 0;
   filterPeriod = filterType = filterCurrency = 'all';
   marketTab = 'Compra';
@@ -1218,6 +1280,7 @@ const actionsByName = {
   shareMovement,
   revealWallet,
   closeToast: () => $('visualToast')?.remove(),
+  notesDelete,
   p2pConnect:p2p.connect,
   installApp:()=>{closeDrawer();installApp(toastVisual);},
   p2pSend: p2p.sendTest,
