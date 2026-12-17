@@ -44,3 +44,24 @@ assert.throws(()=>majority([vote(2,stranger)],payer),/versão/);
 // Carteira errada continua votando contra.
 assert.throws(()=>majority([vote(1,release,'bootstrap'),{...vote(2,release),commission:'0x'+'9'.repeat(40)},{...vote(3,stranger),commission:'0x'+'9'.repeat(40)}],payer),/comissão/);
 console.log('OK repetição dos RPCs, rede conferida por 5 min e versões vizinhas na votação');
+
+// Saldo em 'latest' com um provedor um bloco atrás: repetir no bloco comum.
+{
+  const heights=['0x20','0x21','0x20'];
+  globalThis.fetch=async(url,{body})=>{
+    const {id,method,params}=JSON.parse(body);
+    const i=endpoints.indexOf(url);
+    if (method==='eth_chainId') return Response.json({id,result:'0xa4ec'});
+    if (method==='eth_blockNumber') return Response.json({id,result:heights[i]});
+    if (method==='eth_call') {
+      const tag=params.at(-1);
+      const value=tag==='latest'?['0x1','0x2','0x3'][i]:'0x5';
+      return Response.json({id,result:value});
+    }
+    return Response.json({id,result:'0x0'});
+  };
+  forgetChain();
+  const rpc=await mainnet();
+  assert.equal(await rpc('eth_call',{to:'0x'+'1'.repeat(40),data:'0x'},'latest'),'0x5');
+  console.log('OK saldo conferido no bloco comum quando um provedor está atrás');
+}

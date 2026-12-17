@@ -104,7 +104,7 @@ function fixture(code) {
 }
 const chrome=await browser(), web=await php();
 let a,b;
-const screen=t=>t.run("document.querySelector('#screen')?.innerText.slice(-600)");
+const screen=t=>t.run("document.querySelector('#screen')?.innerText.slice(-900)");
 const assisted=process.argv.includes('--assisted');
 async function init() {
   const t=await chrome.tab(web.url,undefined,(assisted?'window.RTCPeerConnection=undefined;':'')+'('+fixture.toString()+')('+JSON.stringify(brcode)+')');
@@ -330,6 +330,29 @@ async function scenario() {
   console.log('OK cobrança própria recusada e retomada depois de perder o ACK e reler o código sem reenviar');
   assert.ok((await screen(a)).includes(commissionAddress));
   assert.match(await a.run("document.querySelector('#screen').innerText"),/0 nó\(s\) e 1 bootstrap/);
+  if (process.argv.includes('--auto')) {
+    // Um clique em Transferir: sem senha, janela de processamento e resultado final.
+    await waitFor(a,'[data-action=autoTransfer]');
+    let copying=true;
+    const copy=(async()=>{while(copying){
+      const chain=await a.run('mock.chain');
+      await b.run(`Object.assign(mock.chain,${JSON.stringify(chain)})`);
+      await new Promise(r=>setTimeout(r,500));
+    }})();
+    await act(a,'autoTransfer');
+    await waitFor(a,'#zyProcessing');
+    assert.equal(await a.run('!!document.querySelector("#zyProcessing .zy-spin")'),true);
+    await until(()=>a.run("document.querySelector('#zyProcessing .zy-title')?.textContent==='Concluído'"),'transferência automática',120000);
+    copying=false;await copy;
+    assert.equal(await a.run('mock.txs.length'),3);
+    await click(a,'#zyProcessing .zy-close');
+    await done(a);
+    await b.run("document.querySelector('[data-action=refreshOrder]')?.click()");
+    await done(b);
+    assert.deepEqual(chrome.errors,[]);
+    console.log('OK transferência em um clique: sem senha, processamento e conclusão');
+    return;
+  }
   if (process.argv.includes('--liquidity')) {
     // Teste de liquidez: só o envio de 0,000001 USDC sai antes de cada nova conferência de saldo.
     const text=t=>t.run("document.querySelector('#screen').innerText");
