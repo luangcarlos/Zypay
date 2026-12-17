@@ -33,6 +33,10 @@ try {
   execFileSync('node', ['tools/sign-release.mjs'], { cwd: dir, stdio: 'ignore' });
   const second = await build();
   assert.notEqual(first, second);
+  // A aba antiga aprende a versão nova da outra parte no servidor, sem o cache do service worker.
+  const learned = await t.run(`import('./payments/release.js').then(async m=>{await m.localRelease();
+    return [m.compatible('${second}'), await m.learn('${second}'), m.compatible('${second}'), await m.learn('${'0'.repeat(64)}')];})`);
+  assert.deepEqual(learned, [false, true, true, false]);
   await t.run('location.reload()');
   await until(() => t.run("[...document.querySelectorAll('[role=status] button')].some(b=>b.textContent==='Atualizar')"), 'aviso de versão nova', 60000);
   // Recarregar sozinho não troca a versão enquanto a aba está aberta.
