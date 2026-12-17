@@ -43,7 +43,7 @@ try {
   await act(a,'codePage');
   assert.equal((await a.state()).connected.includes(all[ib].id),false);
   await submit(a,{transferCode:code},'[data-submit=reviewPayment]');
-  await waitFor(a,'#payPassword');
+  await waitFor(a,'#payPassword,[data-action=autoTransfer]');
   assert.match(await a.run('document.getElementById("screen").innerText'),
     /[1-5] nó\(s\) e 1 bootstrap/);
   const traffic=await b.run('incoming');

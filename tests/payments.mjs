@@ -168,9 +168,20 @@ async function maker() {
   await waitFor(b,'[data-action^=showOrder]');
   await click(b,'[data-action^=showOrder]');
 }
+// Um clique: "Transferir" assina com a carteira destravada no login, sem senha nem caixa de
+// compartilhamento. Ordens da API continuam com o formulário de autorização.
+let signed1click=0;
 const sign=async t=>{
-  await t.run("if(document.getElementById('shareCommission'))shareCommission.checked=true");
-  return submit(t,{payPassword:pass},'[data-submit=authorizePayment]');
+  await waitFor(t,'#payPassword,[data-action=autoTransfer]');
+  if (await t.run("!!document.getElementById('payPassword')"))
+    return submit(t,{payPassword:pass},'[data-submit=authorizePayment]');
+  assert.equal(await t.run("!!document.querySelector('[data-action=prepareOrder],#shareCommission,#payPassword')"),false);
+  signed1click++;
+  await act(t,'autoTransfer');
+  await until(()=>t.run(`(()=>{const box=document.querySelector('#zyProcessing');
+    return !!box && (box.querySelector('.zy-close').style.display==='' ||
+      !/Preparando|Conferindo|Tentando|Assinando/.test(box.querySelector('.zy-text').textContent));})()`),'assinatura automática',90000);
+  return '';
 };
 // Perfis e identidades exclusivos do teste. Só o resumo assinado circula no WebRTC.
 async function sendHistory(destination) {
@@ -243,7 +254,7 @@ async function apiScenario(){
       await act(t,'showOrder|'+invoice.id);
     }
     await act(a,'prepareOrder');
-    await waitFor(a,'#payPassword');
+    await waitFor(a,'#payPassword,[data-action=autoTransfer]');
     await click(a,'#apiConsent');
     await sign(a);
     assert.equal(await a.run('mock.txs.length'),0);
@@ -319,13 +330,13 @@ async function scenario() {
   await act(a,'nfcPage');
   await a.run(`mock.tag=${JSON.stringify(code)}`);
   await act(a,'enableNfc');
-  await waitFor(a,'#payPassword');
+  await waitFor(a,'#payPassword,[data-action=autoTransfer]');
   await act(a,'selectTab|Pagar');
   await act(a,'selectMethod|Zypay');
   await act(a,'transferOptions');
   await act(a,'codePage');
   await submit(a,{transferCode:code},'[data-submit=reviewPayment]');
-  await waitFor(a,'#payPassword');
+  await waitFor(a,'#payPassword,[data-action=autoTransfer]');
   assert.equal(await a.run('mock.txs.length'),0);
   console.log('OK cobrança própria recusada e retomada depois de perder o ACK e reler o código sem reenviar');
   assert.ok((await screen(a)).includes(commissionAddress));
@@ -471,9 +482,6 @@ async function scenario() {
   assert.equal(await a.run("import('/payments/rules.js').then(m=>m.pixCode(receiveCode.value).cents)"),999);
   await b.run('mock.rest=true');
   await act(b,'refreshOrder');
-  await waitFor(b,'[data-action=prepareOrder]');
-  await act(b,'prepareOrder');
-  await waitFor(b,'#payPassword');
   await sign(b);await settle(b,a,3);
   await done(a);await done(b);
   assert.equal(await b.run('parseInt(mock.txs[0].input.slice(74,138),16)'),1);
@@ -486,7 +494,7 @@ async function scenario() {
   await act(a,'codePage');
   await submit(a,{transferCode:brcode},'[data-submit=reviewPayment]');
   await submit(a,{},'[data-submit=pixRequest]');
-  await waitFor(a,'#payPassword');
+  await waitFor(a,'#payPassword,[data-action=autoTransfer]');
   await sign(a);
   assert.equal(await persisted(a,'db.state.orders[0].txs.length'),1);
   assert.equal(await persisted(a,'db.state.orders[0].hashes.length'),1);
@@ -501,7 +509,7 @@ async function scenario() {
       await act(a,'navigate|Transferências');
       await waitFor(a,'[data-action^=showOrder]');
       await click(a,'[data-action^=showOrder]');
-      await waitFor(a,'#payPassword');
+      await waitFor(a,'#payPassword,[data-action=autoTransfer]');
       assert.equal(await a.run('mock.txs.length'),4);
       await b.run(`Object.assign(mock.chain,${JSON.stringify(initial.chain)})`);
       await sign(a);
@@ -514,7 +522,7 @@ async function scenario() {
     await b.run(`Object.assign(mock.chain,${JSON.stringify(chain)})`);
     await until(()=>persisted(b,'db.state.orders[0].readyPix'),'PIX para autorizar',32000);
     await maker();
-    await waitFor(b,'#payPassword');
+    await waitFor(b,'#payPassword,[data-action=autoTransfer]');
     await b.run('mock.hold=true');
     await sign(b);
     assert.equal(await b.run("mock.woovi.includes('payment')"),false);
@@ -545,7 +553,7 @@ async function scenario() {
   }
   await settle(a,b,6);
   await maker();
-  await waitFor(b,'#payPassword');
+  await waitFor(b,'#payPassword,[data-action=autoTransfer]');
   assert.equal(await b.run("mock.woovi.includes('payment')"),false);
   await b.run('mock.hold=true');
   await sign(b);
@@ -557,6 +565,7 @@ async function scenario() {
   await done(a);await done(b);
   assert.equal(await b.run("mock.woovi.filter(x=>x==='payment').length"),1);
   assert.equal(await b.run("mock.woovi.filter(x=>x==='payment/approve').length"),1);
+  assert.ok(signed1click>=3,'Zypay, mediador do PIX de entrada e pagador do PIX de saída em um clique');
   console.log('OK PIX de saída somente após confirmação USDC, autorização, consulta à instituição e recibo bilateral');
   if (assisted) {
     for (const t of [a,b]) {
@@ -582,7 +591,7 @@ async function scenario() {
   }
   for (let i=1;i<=3;i++) {
     await tryTransfer();
-    await waitFor(b,'#payPassword');
+    await waitFor(b,'#payPassword,[data-action=autoTransfer]');
     await sign(b);
     await until(()=>b.run("/revertid/.test(orderStatus.textContent)"),'reversão do teste');
     const text=await b.run('orderReputation.innerText');
