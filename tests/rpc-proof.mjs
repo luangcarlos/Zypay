@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import {mainnet,endpoints} from '../payments/rpc.js';
+import {mainnet,endpoints,retryDelays} from '../payments/rpc.js';
+retryDelays.splice(0,retryDelays.length,1,1);
 const hash='0x'+'e'.repeat(64);
 const position={transactionIndex:'0x0',blockNumber:'0x10',blockHash:'0x'+'b'.repeat(64)};
 const tx={...position,hash,nonce:'0x4',chainId:'0xa4ec',type:'0x7b',value:'0x0',from:'0x'+'a'.repeat(40),to:'0x'+'c'.repeat(40)};
