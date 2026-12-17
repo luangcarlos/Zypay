@@ -130,13 +130,19 @@ try {
   assert.deepEqual((await post(await ack(a, cardA))).messages, []);
   assert.deepEqual((await post(await sync(b, cardB, messageAcks))).messages, inbox.messages);
   assert.deepEqual((await post(await ack(b, cardB))).messages, []);
-  for (let i = 0; i < 16; i++) await post(await relay(await encryptMessage(a, cardB, content)));
+  for (let i = 0; i < 12; i++) await post(await relay(await encryptMessage(a, cardB, content)));
+  // Um remetente ocupa no máximo 12 das 16 vagas. Outro nó ainda alcança o destinatário.
+  await post(await relay(await encryptMessage(a, cardB, content)), 429);
+  const c = await newIdentity(), cardC = await advertise(c, url);
+  const relayC = packet => signedRequest(c, url, { action: 'relay', session, card: cardC, packet });
+  for (let i = 0; i < 4; i++) await post(await relayC(await encryptMessage(c, cardB, content)));
+  await post(await relayC(await encryptMessage(c, cardB, content)), 429);
   await post(await relay(envelope), 429);
   await post(await signedRequest(a, url, { action: 'signal', session, card: cardA, packet }));
   const full = await post(await sync(b, cardB));
   assert.equal(full.messages.length, 16);
   assert.equal(full.signals.length, 1);
-  console.log('OK fila independente, limite por destino, deduplicação e confirmação exclusiva do destinatário');
+  console.log('OK fila independente, limite por destino e por remetente, deduplicação e confirmação exclusiva do destinatário');
   await post(await signedRequest(a, url, { action: 'leave', session: crypto.randomUUID(), card: cardA }));
   assert.equal((await post(await sync(b, cardB))).peers.length, 1);
   await post(await signedRequest(a, url, { action: 'leave', session, card: cardA }));

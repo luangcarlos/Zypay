@@ -17,6 +17,7 @@ function apiCall(array $req, int $now): never
         $box=$item['box']??null;
         check(is_string($box) && strlen($box)<=22000 && strlen($box)>=24 && base64_decode($box,true)!==false);
     }
+    if ($op==='submit'||$op==='reply') checkDisk();
     $slot=hash('sha256',$cap);
     $result=null;
     // Quantidade limitada de arquivos com trava e limpeza durante o acesso.

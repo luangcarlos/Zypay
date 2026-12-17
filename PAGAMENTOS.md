@@ -59,9 +59,42 @@ O cliente usa centavos e milionésimos de USDC. O preço admite seis casas decim
 
 O cliente consulta `forno.celo.org`, `celo.drpc.org` e `celo-rpc.publicnode.com`. Exige pelo menos duas respostas da rede Celo e concordância de dois provedores em saldo, nonce e campos relevantes da transação e do recibo. Altura e estimativas usam a mediana dos três ou, com dois, a menor altura e o maior teto de gás. A publicação usa um provedor por tentativa. Após erro, o cliente consulta o hash antes de reapresentar os mesmos bytes por outro RPC. O cliente confere a rede 42220, usa o [USDC nativo](https://developers.circle.com/stablecoins/usdc-contract-addresses) e o [adaptador de taxas da Celo](https://docs.celo.org/developer/fee-currency). A assinatura [CIP-64](https://github.com/celo-org/txtypes) usa o tipo `0x7b`, os preços sugeridos pelo RPC e estimativas de gás para os dados de cada envio. O custo real pode variar. O gás não utilizado fica com o remetente. A estimativa não garante o menor preço possível. Tarifas da instituição podem reduzir o saldo do mediador.
 
-Zypay usa dois envios, principal e comissão. Para as trocas PIX, o principal em USDC é dividido. Primeiro são enviados 0,000001 USDC, já incluídos no líquido. Só depois que os dois dispositivos conferem esse crédito na Celo é que o remetente transmite o restante e, após sua confirmação, a comissão. A cotação inclui gás dos três envios. Cada etapa é assinada separadamente. Antes de publicar a etapa, os bytes assinados e o hash são salvos no IndexedDB, cifrados por conta com AES-GCM e chave não exportável do perfil. O aplicativo só envia a comissão depois de verificar o principal. A conferência exige o hash, contrato, remetente, destinatário, valor, identificador da ordem no calldata, evento Transfer, sucesso e pelo menos cinco blocos posteriores. Antes do desembolso bancário, o aplicativo também exige que pelo menos dois RPCs da Celo atestem a altura `finalized` e o hash canônico de cada bloco. [O processo de finalização](https://docs.optimism.io/op-stack/transactions/transaction-finality) pode levar dezenas de minutos. Códigos de validade conhecida inferior a 30 minutos são recusados ao abrir uma ordem. Mesmo uma cobrança aceita pode expirar durante a espera. Uma transação revertida pode consumir gás.
+Todas as ordens novas, inclusive a transferência direta Zypay, dividem o principal em USDC. Ordens Zypay criadas por versões anteriores continuam em dois envios, principal e comissão. Primeiro são enviados 0,000001 USDC, já incluídos no líquido. Só depois que os dois dispositivos conferem esse crédito na Celo é que o remetente transmite o restante e, após sua confirmação, a comissão. A cotação inclui gás dos três envios. Cada etapa é assinada separadamente. Antes de publicar a etapa, os bytes assinados e o hash são salvos no IndexedDB, cifrados por conta com AES-GCM e chave não exportável do perfil. O aplicativo só envia a comissão depois de verificar o principal. A conferência exige o hash, contrato, remetente, destinatário, valor, identificador da ordem no calldata, evento Transfer, sucesso e pelo menos cinco blocos posteriores. Antes do desembolso bancário, o aplicativo também exige que pelo menos dois RPCs da Celo atestem a altura `finalized` e o hash canônico de cada bloco. [O processo de finalização](https://docs.optimism.io/op-stack/transactions/transaction-finality) pode levar dezenas de minutos. Códigos de validade conhecida inferior a 30 minutos são recusados ao abrir uma ordem. Mesmo uma cobrança aceita pode expirar durante a espera. Uma transação revertida pode consumir gás.
 
 A troca entre PIX e Celo não é atômica. O mediador pode ficar offline, não honrar a troca ou informar um comprovante falso. O outro cliente tem acesso ao relato assinado do mediador sobre o PIX. A comprovação bancária independente só está disponível a quem tem acesso à instituição. O teste não garante a entrega do PIX ou do saldo. Para um BR Code de terceiros, o teste ocorre em USDC. A instituição paga o código uma única vez no valor confirmado, pois uma tentativa parcial pode invalidar uma cobrança de uso único.
+
+## Teste de liquidez
+
+Não existe escrow nem contrato de custódia. Cada carteira mantém o próprio saldo até assinar cada etapa. A segurança vem de consultar a liquidez antes de cada envio e de arriscar apenas o valor mínimo da rede, 0,000001 USDC, até que todos confirmem que o restante existe.
+
+| Momento | Quem confere | O que é conferido |
+| --- | --- | --- |
+| Abertura | Recebedor ou mediador | Saldo USDC da carteira de origem na Celo (bruto, ou bruto e comissão no recebimento PIX). No pagamento PIX, saldo da instituição do mediador. |
+| Escolha da oferta de recebimento PIX | Cliente | Saldo USDC do mediador. Ofertas sem saldo são ignoradas. |
+| Antes do PIX de teste | Cliente | Saldo USDC do mediador. Sem saldo, nenhum PIX é solicitado. |
+| Antes da primeira assinatura | Recebedor ou mediador | Saldo da origem igual ou maior que o líquido mais a comissão. |
+| Depois do teste, antes do restante | Remetente | O próprio saldo cobre o restante, a comissão e o teto de gás das duas etapas. |
+| Depois do teste, antes do restante | Recebedor ou mediador | A origem ainda tem o restante e a comissão. No pagamento PIX, a instituição do mediador ainda cobre o valor. |
+| Antes de liberar o restante do PIX | Mediador e cliente | O mediador ainda tem o USDC e a comissão. |
+| Antes do PIX final | Mediador | Saldo da instituição, como antes. |
+
+**Transferência direta.** O pagador envia 0,000001 USDC. Após a confirmação na Celo, os dois dispositivos consultam novamente o saldo da origem. Com saldo suficiente, o pagador envia o restante e a comissão, e a ordem é confirmada pelas duas assinaturas.
+
+**Pagamento PIX mediado.** O pagador envia 0,000001 USDC ao mediador. Após a confirmação, o sistema consulta novamente o saldo USDC do pagador e o saldo da instituição do mediador. Com liquidez, o pagador envia o restante ao mediador. Confirmada a entrega na Celo, o mediador paga o PIX ao destino final pela instituição.
+
+**Recebimento PIX mediado.** O cliente paga R$ 0,01 ao mediador. O código do restante só aparece se o mediador ainda tiver o USDC e a comissão. Após o PIX integral, o mediador envia 0,000001 USDC ao cliente, que confere de novo o saldo do mediador antes do restante.
+
+O saldo bancário de quem paga um PIX pelo próprio banco não é consultado, porque essa conta não está integrada ao aplicativo. O pagador só arrisca R$ 0,01 até o mediador confirmar a liquidez.
+
+### Detecção automática de fraude
+
+O aplicativo registra uma denúncia automática, sem descrição, carteira ou valor, nos casos abaixo. A denúncia usa o mesmo vínculo assinado e as mesmas regras de reputação e bloqueio descritas adiante.
+
+- A carteira de origem reduz o saldo abaixo do restante prometido depois do teste confirmado. O recebedor encerra a ordem sem liberar o restante.
+- O mediador retira o USDC depois do PIX de teste ou do PIX integral, antes de enviar o teste em USDC.
+- O mediador não conclui a entrega em até 6 horas depois de receber o pagamento integral. A ordem continua aberta e pode ser concluída. A conclusão posterior restabelece a sequência local.
+
+Uma denúncia automática conta como falha da negociação com aquele nó. Três falhas consecutivas bloqueiam o nó localmente. Na rede, a denúncia sem recibo bilateral entra como alerta e reduz um nível de limite. O bloqueio pela taxa de denúncias continua exigindo 3 denunciantes distintos. A falta de saldo da própria carteira não gera denúncia. O envio para e o restante não é assinado.
 
 ## Interrupções
 
@@ -89,6 +122,8 @@ Na abertura e antes de autorizar a saída de USDC, cada participante consulta at
 Os dois dispositivos precisam concordar com a versão e com a carteira fixa. É obrigatório pelo menos um voto externo. Os votos conferem o par versão e comissão. Em empate, contam os votos dos nós. Persistindo o empate, prevalece a posição do pagador de USDC. A maioria nunca pode redirecionar uma comissão. Conjuntos de evidências divergentes, carteira alterada e falta de quórum impedem a autorização. Os votos ficam no diário cifrado da negociação.
 
 O manifesto assinado inclui a sequência de hashes das versões anteriores. A última versão aceita pela rede fica no IndexedDB. A validação de continuidade rejeita retrocessos e bifurcações fora do histórico visto localmente. Uma instalação nova depende do primeiro consenso. O sorteio de testemunhas usa aleatoriedade criptográfica e favorece histórico auditado e diversidade. Vizinhos que aparecem juntos em pelo menos cinco rodadas e coincidem em pelo menos 80% das participações têm menor probabilidade de seleção conjunta. A repetição sozinha não comprova fraude.
+
+O destino da comissão nunca vem da rede. O endereço `0x2994468a60f4843986bc0c7C604d2478aD7bDB46` está fixo no cliente, no bootstrap e no manifesto assinado, e o checksum EIP-55 é conferido ao carregar o módulo de assinatura. O plano assinado não carrega o destino: o assinador sempre usa a constante, e o recebedor confere na Celo que a comissão chegou nessa carteira antes de assinar o recibo. Os votos só podem confirmar ou bloquear uma negociação. Um nó que assina um voto com outra carteira gera prova verificável, é bloqueado e a prova circula na malha.
 
 Cada ponta assina uma declaração da carteira fixa para a ordem. Uma assinatura válida que redireciona explicitamente a comissão sob a regra vigente constitui prova verificável de infração e bloqueia o nó. Quedas, atrasos, votos ausentes e falhas de RPC não geram essa penalidade.
 
@@ -141,6 +176,9 @@ Os bloqueios por sequência e por porcentagem impedem novas negociações. A con
 - `node tests/payment-security.mjs` verifica votação, manifesto, adulteração da carteira de reembolso e divergências de RPC.
 - `node tests/certification.mjs` testa dois bootstraps PHP, provas da instalação, assinatura e tentativas de reutilização de votos.
 - `node tests/payments.mjs --stop` interrompe a simulação antes da liberação do restante em USDC.
+- `node tests/commission.mjs` confere a carteira fixa da comissão no cliente e no PHP, o checksum, a recusa de campos injetados no plano e a prova contra votos com outra carteira.
+- `node tests/liquidity.mjs` confere o teste mínimo da transferência direta, o saldo exigido antes de cada etapa e a detecção de saque após o teste, sem rede.
+- `node tests/payments.mjs --liquidity` e `node tests/payments.mjs --pix-liquidity` simulam o saque após o teste na transferência direta e no recebimento PIX, com denúncia automática.
 - `node tests/payment-rules.mjs` confere cálculos, códigos, seleção, assinaturas, denúncias, rede, saldo e recibos.
 - `node tests/reputation.mjs` confere os limites de reputação, a deduplicação de recibos, a recuperação da taxa, a sequência por nó e a migração dos bloqueios anteriores.
 - `node tests/payment-mesh.mjs` negocia uma cobrança entre dois participantes sem canal direto inicial, ambos com cinco conexões na malha de sete perfis.

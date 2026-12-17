@@ -10,6 +10,18 @@ Para interligar instalações, configure `ZYPAY_BOOTSTRAPS` no ambiente do PHP c
 
 O bootstrap mantém arquivos temporários, processa sinalização, retransmite mensagens cifradas e pode encaminhar operações do Asaas. A carteira e a assinatura permanecem no dispositivo. Para atualizar, instale todos os arquivos da mesma distribuição juntos. Confira o [repositório](https://github.com/luangcarlos/Zypay) para obter os testes e a documentação.
 
+## Proteção contra abuso
+
+O PHP aplica estes limites antes de gravar novas presenças. Todos aceitam ajuste por variável de ambiente.
+
+- `ZYPAY_IP_BURST` (120 a cada 5 s) e `ZYPAY_JOIN_BURST` (24 identidades novas por minuto) por IP ou prefixo IPv6 /64.
+- `ZYPAY_SUBNET_JOIN_BURST` (96 identidades novas por minuto) por faixa IPv4 /24 ou IPv6 /48, contra criação em massa a partir de um mesmo bloco de rede.
+- `ZYPAY_IDS_PER_HOUR` (240 IDs distintos por hora) por IP, contra a troca contínua de identidade. Redes com NAT compartilhado podem precisar de um valor maior.
+- `ZYPAY_MIN_FREE_MB` (64). Abaixo desse espaço livre, novas presenças, filas e consultas da API recebem HTTP 507, sem afetar as reservas de pagamento existentes.
+- `ZYPAY_MAX_LOAD` (desligado). Com um valor, por exemplo o número de núcleos, novas entradas e sondagens recebem HTTP 503 enquanto a carga média do servidor estiver acima dele. Sessões registradas continuam renovando a presença.
+
+Cada remetente ocupa no máximo 16 das 24 vagas de sinalização e 12 das 16 vagas de mensagens da caixa de um destinatário. Esses limites não substituem a proteção de rede do provedor contra DDoS volumétrico.
+
 ## HTTPS e proxy reverso
 
 Se a conexão HTTPS terminar antes do PHP, o servidor pode devolver HTTP 403. Primeiro confira se o servidor web informa corretamente o HTTPS ao PHP. Outra opção é configurar as duas variáveis de ambiente seguintes, somente quando o serviço só puder ser acessado por um proxy administrado e confiável.

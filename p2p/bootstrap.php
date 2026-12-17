@@ -33,6 +33,7 @@ if (($envelope['zyApi']??null)===1) {
     apiCall($envelope,$now);
 }
 if (is_string($envelope['probe'] ?? null) && preg_match('/^[a-f0-9-]{36}$/D', $envelope['probe'])) {
+    checkLoad();
     if (isset($envelope['challenge'])) {
         check(is_string($envelope['challenge']) && preg_match('/^[a-f0-9]{64}$/D', $envelope['challenge']));
         $manifest = @file_get_contents(__DIR__ . '/release.json', false, null, 0, 65536);
@@ -58,12 +59,16 @@ foreach (['nonce', 'session'] as $field) {
     check(is_string($req[$field] ?? null) && preg_match('/^[a-f0-9-]{36}$/D', $req[$field]));
 }
 $action = $req['action'] ?? '';
-check(in_array($action, ['sync', 'signal', 'relay', 'leave', 'directory', 'asaas-status', 'asaas-pix'], true));
+check(in_array($action, ['sync', 'signal', 'relay', 'leave', 'directory', 'publish', 'asaas-status', 'asaas-pix'], true));
 $card = $req['card'] ?? null;
 $id = $card['id'] ?? null;
 check(is_array($card) && count($card) === 7 && validId($id));
-check(is_int($card['work'] ?? null) && $card['work'] >= 0 && $card['work'] <= 4294967295
-    && str_starts_with(hash('sha256', 'zy2-work-v1:' . $id . ':' . $card['work']), '000'), 401);
+// Prova de trabalho v2 (24 bits). A v1 (12 bits) é aceita durante a transição, a menos
+// que o operador defina ZYPAY_STRONG_WORK=1 depois que os clientes atualizarem.
+check(is_int($card['work'] ?? null) && $card['work'] >= 0 && $card['work'] <= 4294967295, 401);
+$strongWork = str_starts_with(hash('sha256', 'zy2-work-v2:' . $id . ':' . $card['work']), '000000');
+check($strongWork || (getenv('ZYPAY_STRONG_WORK') !== '1'
+    && str_starts_with(hash('sha256', 'zy2-work-v1:' . $id . ':' . $card['work']), '000')), 401);
 $key = publicKey($card['key'] ?? null);
 check(hash('sha256', base64_decode($card['key'])) === $id, 401);
 verifySignature($key, 'zy2-request:' . $payload, $envelope['signature'] ?? null);
@@ -220,14 +225,26 @@ if ($action === 'leave') {
         $slot = hash('sha256', $id . $to . $packet['iv']);
         if (isset($queue[$slot])) return;
         check(count($queue) < ($relay ? 16 : 24), 429);
+        // Um único remetente não ocupa toda a caixa do destinatário (DoS de sinalização).
+        // Sobram vagas para outros nós mesmo durante uma inundação.
+        $mine = 0;
+        foreach ($queue as $item) if (($item['packet']['from'] ?? '') === $id) ++$mine;
+        check($mine < ($relay ? 12 : 16), 429);
         $expires = min($now + 30000, $packet['at'] + 45000);
         $queue[$slot] = ['packet' => $packet, 'card' => $card, 'expires' => $expires];
     }, true);
     if ($relay) $result['queued'] = true;
 } else {
+    if ($action === 'publish') {
+        // O nó publica no índice da sua faixa em qual bootstrap está. O endereço é assinado no anúncio.
+        check(preg_match('#^https?://[^\s]+/p2p/bootstrap\.php$#D', $card['via']) === 1);
+        indexNode($card, $now, $group);
+        reply(200, $result + ['indexed' => true]);
+    }
     if ($action === 'directory' && isset($req['find'])) {
         check(validId($req['find']) && $req['find'] !== $id);
-        reply(200, $result + ['found' => activeCard($req['find'],$now)]);
+        $found = activeCard($req['find'], $now);
+        reply(200, $result + ['found' => $found] + ($found ? [] : ['home' => indexedHome($req['find'], $now)]));
     }
     $after = $req['after'] ?? '';
     $since = $req['since'] ?? 0;
