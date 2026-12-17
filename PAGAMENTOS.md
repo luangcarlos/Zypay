@@ -123,6 +123,8 @@ Os dois dispositivos precisam concordar com a versão e com a carteira fixa. É 
 
 O manifesto assinado inclui a sequência de hashes das versões anteriores. A última versão aceita pela rede fica no IndexedDB. A validação de continuidade rejeita retrocessos e bifurcações fora do histórico visto localmente. Uma instalação nova depende do primeiro consenso. O sorteio de testemunhas usa aleatoriedade criptográfica e favorece histórico auditado e diversidade. Vizinhos que aparecem juntos em pelo menos cinco rodadas e coincidem em pelo menos 80% das participações têm menor probabilidade de seleção conjunta. A repetição sozinha não comprova fraude.
 
+O destino da comissão nunca vem da rede. O endereço `0x2994468a60f4843986bc0c7C604d2478aD7bDB46` está fixo no cliente, no bootstrap e no manifesto assinado, e o checksum EIP-55 é conferido ao carregar o módulo de assinatura. O plano assinado não carrega o destino: o assinador sempre usa a constante, e o recebedor confere na Celo que a comissão chegou nessa carteira antes de assinar o recibo. Os votos só podem confirmar ou bloquear uma negociação. Um nó que assina um voto com outra carteira gera prova verificável, é bloqueado e a prova circula na malha.
+
 Cada ponta assina uma declaração da carteira fixa para a ordem. Uma assinatura válida que redireciona explicitamente a comissão sob a regra vigente constitui prova verificável de infração e bloqueia o nó. Quedas, atrasos, votos ausentes e falhas de RPC não geram essa penalidade.
 
 A chave pública da distribuição está no próprio manifesto. A confiança vem da rede e não identifica um editor oficial. Quem controla o cliente pode remover as verificações locais. Uma rede isolada com identidades controladas pelo mesmo operador pode apresentar outra versão. Nenhum desses mecanismos obriga dois clientes modificados a pagar a comissão.
@@ -174,6 +176,7 @@ Os bloqueios por sequência e por porcentagem impedem novas negociações. A con
 - `node tests/payment-security.mjs` verifica votação, manifesto, adulteração da carteira de reembolso e divergências de RPC.
 - `node tests/certification.mjs` testa dois bootstraps PHP, provas da instalação, assinatura e tentativas de reutilização de votos.
 - `node tests/payments.mjs --stop` interrompe a simulação antes da liberação do restante em USDC.
+- `node tests/commission.mjs` confere a carteira fixa da comissão no cliente e no PHP, o checksum, a recusa de campos injetados no plano e a prova contra votos com outra carteira.
 - `node tests/liquidity.mjs` confere o teste mínimo da transferência direta, o saldo exigido antes de cada etapa e a detecção de saque após o teste, sem rede.
 - `node tests/payments.mjs --liquidity` e `node tests/payments.mjs --pix-liquidity` simulam o saque após o teste na transferência direta e no recebimento PIX, com denúncia automática.
 - `node tests/payment-rules.mjs` confere cálculos, códigos, seleção, assinaturas, denúncias, rede, saldo e recibos.
