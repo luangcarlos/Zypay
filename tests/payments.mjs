@@ -483,6 +483,31 @@ async function scenario() {
   await maker();
   // A oferta de 10 USDC atendeu R$ 10 (2 USDC) e continua no Mercado com o resto.
   assert.ok(await persisted(b,"db.state.offers.length===1 && db.state.offers[0].qty===8000000 && !db.state.offers[0].closed"));
+  // Prazo encerrado no mediador: sai de "Em andamento" e vira notificação apagável.
+  const shift=await persisted(b,"Math.max(...db.state.orders.filter(o=>o.maker && o.kind==='receivePix' && !o.done).map(o=>o.expires))-Date.now()+5000");
+  assert.ok(shift>0 && shift<36e5,String(shift));
+  // O relógio avança em duas etapas com um toque no meio para não cair no bloqueio por inatividade (10 min).
+  let touches=0;
+  const touch=async()=>{touches++;await b.cmd('Input.dispatchMouseEvent',{type:'mouseWheel',x:10+touches,y:10+touches,deltaX:0,deltaY:touches%2?1:-1});await new Promise(r=>setTimeout(r,300));};
+  await touch();
+  await b.run("window.realNow=Date.now;window.shift=0;Date.now=()=>realNow()+shift;shift="+Math.floor(shift/2));
+  await touch();
+  await b.run("shift="+shift);
+  await act(b,'navigate|Notificações');
+  await waitFor(b,'#notesDelete');
+  assert.match(await b.run('notesList.innerText'),/Venda de USDC no Mercado[\s\S]*Prazo encerrado/);
+  assert.equal(await b.run("pendingOrders.innerText.includes('Prazo encerrado')"),false);
+  await act(b,'notesDelete');
+  assert.doesNotMatch(await b.run('notesList.innerText'),/Prazo encerrado/);
+  // Voltar o relógio encerra a sessão (proteção contra relógio que retrocede): entra de novo e segue.
+  await b.run("Date.now=realNow");
+  await act(b,'navigate|Transferências');
+  await waitFor(b,'#pass');
+  await signIn(b,'testelocal',pass);
+  await waitFor(b,'[data-action="navigate|Transferências"]');
+  await act(b,'navigate|Transferências');
+  await waitFor(b,'#pendingOrders [data-action^=showOrder]');
+  await click(b,'#pendingOrders [data-action^=showOrder]');
   await b.run('mock.rest=true');
   await act(b,'refreshOrder');
   // O mediador pode entregar o USDC logo em seguida, então confere o crédito persistido.
