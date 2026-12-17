@@ -260,6 +260,55 @@ function directoryPage(string $self, string $after, int $since, int $now): array
     return ['ids' => $ids, 'peers' => $cards, 'next' => null];
 }
 
+// Janela do anel. Começa no segmento do próprio ID e lê nas duas direções
+// até encontrar 8 vizinhos de cada lado. Não depende de um índice global.
+function directoryWindow(string $self, int $now): array
+{
+    $suffix = directorySuffix($self);
+    $home = partition($self);
+    $cache = [];
+    $load = static function (int $i) use (&$cache, $suffix, $self, $now): array {
+        if (!isset($cache[$i])) {
+            $rows = segment('peers-' . $i . $suffix);
+            unset($rows[$self]);
+            $rows = array_filter($rows, fn($p) => $p['seen'] > $now - PRESENCE_MS);
+            ksort($rows, SORT_STRING);
+            $cache[$i] = $rows;
+        }
+        return $cache[$i];
+    };
+    $near = [];
+    foreach ([1,-1] as $step) {
+        $left = 8;
+        for ($offset=0; $offset<=PARTITIONS; ++$offset) {
+            $rows = $load(($home + $offset*$step + PARTITIONS) % PARTITIONS);
+            if ($step < 0) $rows = array_reverse($rows, true);
+            foreach ($rows as $id=>$row) {
+                $relative = strcmp($id,$self)*$step;
+                if (($offset===0 && $relative<=0) || ($offset===PARTITIONS && $relative>=0)) continue;
+                $near[$id]=$row['card'];
+                if (--$left===0) break 2;
+            }
+        }
+    }
+    ksort($near,SORT_STRING);
+    $page=['ids'=>array_keys($near),'peers'=>array_values($near),'next'=>null,'compact'=>count($near)===16];
+    // A posição da ponte depende dos menores IDs do grupo inteiro, nunca
+    // da posição do participante na janela circular.
+    if ($bits=directoryBits()) {
+        $first=[];
+        for ($i=0;$i<=$home;++$i) {
+            foreach ($load($i) as $id=>$_) {
+                if (strcmp($id,$self)>0) break 2;
+                $first[]=$id;
+                if (count($first)===$bits) break 2;
+            }
+        }
+        $page['bridge']=directoryBridge($self,$first,$now);
+    }
+    return $page;
+}
+
 // Cada um dos primeiros B participantes liga-se ao de mesma posição no
 // grupo que difere pelo bit dessa posição. Uma única ponte extra por nó.
 function directoryBridge(string $id, array $ids, int $now): ?array

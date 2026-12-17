@@ -26,6 +26,9 @@ try {
   }
   for(const peers of groups) for (const [i,me] of peers.entries()) {
     const {ids,peers:cards,bridge}=await request(me);
+    const compact=await request(me,{window:true});
+    assert.deepEqual(compact.ids,ids);
+    assert.equal(compact.bridge?.id,bridge?.id);
     assert.deepEqual(ids,peers.filter(o=>o!==me).map(o=>o.id));
     assert.equal(cards.length,3);
     if (i===3) assert.equal(bridge,null);

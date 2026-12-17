@@ -42,6 +42,21 @@ try {
   await first.run("document.querySelector('[data-show=login]').click()");
   await signIn(first,'edicao',pass);
   console.log('OK cadastro e login com JS divergente no servidor e edição íntegra no pacote');
+  assert.equal(await first.run(`(async()=>{
+    const {checkUpgrade}=await import('./payments/release.js');
+    const raw=await (await fetch('./p2p/release.json')).arrayBuffer();
+    await checkUpgrade(raw,'${version}','${version}');
+    return checkUpgrade(raw,'${version}','f'.repeat(64)).then(()=>false,()=>true);
+  })()`),true);
+  assert.equal(await first.run(`(async()=>{
+    for (const key of await caches.keys()) {
+      if (await (await caches.open(key)).delete('./p2p/rtc.js')) return true;
+    }
+    return false;
+  })()`),true);
+  await check(first);
+  assert.equal(await first.run("caches.match('./p2p/rtc.js').then(r=>r.text())"),original);
+  console.log('OK recusa de histórico desconexo e reparação de módulo removido do cache');
   const bad=JSON.parse(await readFile(pack));
   bad['p2p/rtc.js']=Buffer.from(different).toString('base64');
   await writeFile(pack,JSON.stringify(bad));

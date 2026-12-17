@@ -49,12 +49,14 @@ const tag=await digest('pedido');
 let funds='0x3b9aca00',chain='0xa4ec',status='0x0';
 globalThis.fetch=async(url,options)=>{
   assert.ok(['forno.celo.org','celo.drpc.org','celo-rpc.publicnode.com'].includes(new URL(url).host));
-  const {method,id}=JSON.parse(options.body);
+  const {method,id,params}=JSON.parse(options.body);
+  const position={from,to:token,blockHash:'0x'+'a'.repeat(64),blockNumber:'0x50',transactionIndex:'0x0'};
   const result={eth_chainId:chain,eth_getTransactionCount:'0x1',eth_call:funds,eth_gasPrice:'0x2540be400',
     eth_maxPriorityFeePerGas:'0x1',eth_estimateGas:'0x30d40',eth_blockNumber:'0x100',
-    eth_getTransactionReceipt:{status,blockNumber:'0x50',transactionHash:method==='eth_getTransactionReceipt'?hashes[0]:null,blockHash:'0xab'},
-    eth_getTransactionByHash:method==='eth_getTransactionByHash' && status==='0x0' ? {
-      from,to:token,hash:hashes[0],blockHash:'0xab',feeCurrency:'0x2f25deb3848c207fc8e0c34035b3ba7fc157602b',
+    eth_getBlockByNumber:{number:params[0]==='finalized'?'0x60':'0x50',hash:position.blockHash},
+    eth_getTransactionReceipt:{...position,status,logs:[],transactionHash:method==='eth_getTransactionReceipt'?hashes[0]:null},
+    eth_getTransactionByHash:method==='eth_getTransactionByHash' ? {
+      ...position,nonce:'0x1',value:'0x0',type:'0x7b',chainId:'0xa4ec',hash:hashes[0],feeCurrency:'0x2f25deb3848c207fc8e0c34035b3ba7fc157602b',
       input:'0x'+txs[0].raw.slice(txs[0].raw.indexOf('a9059cbb'),txs[0].raw.indexOf('a9059cbb')+200)
     }:{}}[method];
   assert.notEqual(result,undefined);

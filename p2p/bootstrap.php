@@ -171,10 +171,16 @@ if ($action === 'asaas-status' || $action === 'asaas-pix') {
         }
     }
     $ch = curl_init('https://api.asaas.com/v3/' . $path);
+    $response = '';
     curl_setopt_array($ch, [
         CURLOPT_HTTPHEADER => ['Accept: application/json', 'Content-Type: application/json', 'access_token: ' . $token],
         CURLOPT_USERAGENT => 'Zypay/1.0',
         CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_WRITEFUNCTION => static function ($curl, string $chunk) use (&$response): int {
+            if (strlen($response) + strlen($chunk) > 65536) return 0;
+            $response .= $chunk;
+            return strlen($chunk);
+        },
         CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
         CURLOPT_FOLLOWLOCATION => false,
         CURLOPT_SSL_VERIFYHOST => 2,
@@ -184,9 +190,9 @@ if ($action === 'asaas-status' || $action === 'asaas-pix') {
         CURLOPT_MAXFILESIZE => 65536
     ]);
     if ($body !== null) curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($body));
-    $response = curl_exec($ch);
+    $ok = curl_exec($ch);
     $status = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-    if ($response === false) $finish(curl_errno($ch) === CURLE_OPERATION_TIMEDOUT ? 504 : 502);
+    if ($ok === false) $finish(curl_errno($ch) === CURLE_OPERATION_TIMEDOUT ? 504 : 502);
     if (in_array($status, [400, 401, 403, 429], true)) $finish($status);
     if (!in_array($status, [200, 201], true)) $finish(502);
     $data = json_decode($response, true);
@@ -246,6 +252,10 @@ if ($action === 'leave') {
             $result['messages'] = collect($box['messages'], $id, $req['messageAcks'] ?? [], 16);
         });
         if (($req['inboxOnly'] ?? false) === true) reply(200, $result + ['inboxOnly' => true]);
+        if ($after === '' && ($req['window'] ?? false) === true &&
+            (directoryBits() || getenv('ZYPAY_DIRECTORY_WINDOW') === '1')) {
+            reply(200, $result + directoryWindow($id,$now));
+        }
     }
     $result += directoryPage($id, $after, $since, $now);
     if ($action === 'sync' && $after === '' && directoryBits()) {

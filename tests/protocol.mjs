@@ -16,6 +16,15 @@ for (const size of [...Array.from({ length: 100 }, (_, i) => i + 1), 511, 512]) 
   }
 }
 console.log('OK topologia simétrica de 1 a 100, 511 e 512 participantes');
+for (const size of [17,18,73,640,2488]) {
+  const ids=Array.from({length:size},(_,i)=>i.toString(16).padStart(64,'0'));
+  for(let i=0;i<size;i++) {
+    const near=Array.from({length:16},(_,j)=>ids[(size+i+(j<8?j-8:j-7))%size]);
+    const {preferred}=targets(ids[i],near,true);
+    assert.deepEqual(preferred,new Set([-2,-1,1,2].map(d=>ids[(i+d+size)%size])));
+  }
+}
+console.log('OK vizinhos recíprocos nas janelas do anel, incluindo as extremidades');
 
 const server = await php();
 try {
@@ -41,6 +50,35 @@ try {
   await assert.rejects(decryptSignal(b, cardA, { ...packet, at: packet.at + 1 }));
   await assert.rejects(decryptSignal(b, cardA, { ...packet, data: packet.data.slice(4) }));
   await assert.rejects(decryptSignal(a, cardB, packet));
+  const {Network}=await import('../p2p/network.js');
+  const {Link}=await import('../p2p/rtc.js');
+  const candidates=[],offers=[];
+  const receiver={
+    rtcAvailable:true,identity:b,id:b.id,cards:new Map([[a.id,cardA]]),
+    links:new Map(),seen:new Map(),earlyIce:new Map(),quality:{blocked:()=>false},
+    bootstrap:{enabled:true,session:crypto.randomUUID()},plan:()=>({}),
+    reserve:()=>({current:()=>true,addCandidates:raw=>candidates.push(raw),negotiate:s=>offers.push(s)})
+  };
+  const deliver=async msg=>Network.prototype.receiveSignal.call(receiver,await encryptSignal(a,cardB,msg));
+  for(const mode of ['normal','session','ticket','expired']) {
+    candidates.length=0;
+    const batch={...message,type:'ice',sdp:'[]'};
+    await deliver(batch);
+    await deliver(batch);
+    if(mode==='session') receiver.bootstrap.session=crypto.randomUUID();
+    if(mode==='expired') receiver.earlyIce.get(a.id).until=Date.now()-1;
+    await deliver(mode==='ticket'?{...message,ticket:crypto.randomUUID()}:message);
+    assert.deepEqual(candidates,mode==='normal'?['[]']:[]);
+    assert.equal(receiver.earlyIce.size,0);
+  }
+  assert.equal(offers.length,4);
+  let drops=0;
+  const probe={node:{quality:{failure(){}}},drop(){drops++;},send(){}};
+  for(const t of [0,15000,30000,180000,195000,210000]) Link.prototype.measure.call(probe,t);
+  assert.equal(drops,0);
+  Link.prototype.measure.call(probe,225000);
+  assert.equal(drops,1);
+  console.log('OK ICE adiantado, repetição, troca de sessão, ticket, expiração e canal suspenso');
   const content = { kind: 'data', id: crypto.randomUUID(), payload: { text: 'conteúdo reservado' } };
   const envelope = await encryptMessage(a, cardB, content);
   assert.deepEqual(await decryptMessage(b, cardA, envelope), content);

@@ -47,6 +47,8 @@ O nó auditor verifica a transação no USDC da Celo, o evento de transferência
 
 ## Contabilidade e riscos
 
+Cada prova de transferência exige que pelo menos dois provedores concordem com o mesmo par de transação e recibo. O cliente confere a rede, o bloco, a posição, o evento de transferência e a sequência dos envios antes de aceitar a liquidação. Antes de enviar o PIX ou aprová-lo na instituição, o aplicativo confere novamente a autorização, os termos da negociação e a integração vinculada. Se uma chamada bancária já tiver sido aceita, o bloqueio local não desfaz a operação.
+
 O cliente usa centavos e milionésimos de USDC. O preço admite seis casas decimais. O resultado da divisão e a comissão de 0,5% são arredondados para cima na menor unidade de USDC. A comissão é enviada para `0x2994468a60f4843986bc0c7C604d2478aD7bDB46`.
 
 | Operação | Débito e crédito |

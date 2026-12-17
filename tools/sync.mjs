@@ -10,12 +10,15 @@ const node=(file,...args)=>run(app,process.execPath,file,...args);
 node('tools/sign-release.mjs');
 node('tools/package.mjs');
 node('../apk/sync-web.mjs');
-for (const test of ['packages','payment-rules','payment-security','auth','account-features','ice','federation','pwa','payments'])
+for (const test of ['packages','protocol','hardening','payment-rules','rpc-proof','payment-security','auth','account-features',
+  'authorization','ice','groups','federation','pwa','payments'])
   node('tests/'+test+'.mjs');
+node('tests/ice.mjs','--lost-candidate');
 node('tests/payments.mjs','--assisted');
 node('tests/payments.mjs','--api');
 if(process.platform==='win32'){
   for(const test of ['hosting','updates','upgrade'])node('tests/'+test+'.mjs');
+  node('tests/upgrade.mjs','119b390');
   run(apk,'cmd.exe','/d','/c','gradlew.bat --no-daemon clean assembleDebug');
 } else run(apk,'./gradlew','--no-daemon','clean','assembleDebug');
 run(apk,process.execPath,'verify.mjs');

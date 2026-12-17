@@ -106,6 +106,9 @@ node tests/preferred.mjs
 node tests/messages.mjs
 node tests/resilience.mjs --stun
 node tests/scale.mjs --apache --chrome --sustain
+node tests/scale.mjs --apache --window
+node tests/capacity.mjs
+node tests/ice.mjs --lost-candidate
 ```
 
 Para outro executável do Chrome, defina `ZYPAY_BROWSER`. Os testes iniciam servidores PHP em portas locais temporárias. O teste de navegador usa perfis isolados e verifica os indicadores, canais reais, histórico propagado, troca de servidor, recarga, troca de aba responsável, reposição de vizinhos e envio sem bootstrap. A simulação de topologia até 512 participantes verifica as regras de seleção, sem simular a carga de 512 navegadores.

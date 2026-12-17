@@ -25,6 +25,10 @@ Versão experimental. Não há garantia de liquidação ou de restituição.
 
 ## Diretórios grandes
 
+Clientes recentes solicitam uma janela de vizinhos. Com grupos habilitados, cada consulta devolve até oito IDs de cada lado da posição do participante no anel do seu grupo. Para ativar o mesmo comportamento em um diretório único, defina `ZYPAY_DIRECTORY_WINDOW=1` no ambiente do PHP. O padrão sem grupos mantém a descoberta completa. Clientes antigos continuam usando páginas. A consulta por ID e a verificação de assinaturas continuam disponíveis nos dois modos.
+
+O limite reduz o tamanho da resposta e o trabalho de descoberta. Todos os processos do mesmo bootstrap precisam enxergar os mesmos arquivos e respeitar seus bloqueios. Distribuir os IDs em grupos não distribui automaticamente o tráfego entre servidores.
+
 O padrão `ZYPAY_DIRECTORY_BITS=0` conserva um diretório. Para uma nova rede com demanda medida, use de 1 a 16 bits para distribuir as presenças em 2 a 65.536 grupos. Com 3 bits, por exemplo, há 8 grupos e até 3 participantes por grupo ligando grupos diferentes. Poucos participantes ou grupos vazios podem interromper essas ligações. Use a menor divisão necessária e mantenha o mesmo valor em todos os processos da instalação.
 
 Alterar a divisão muda a localização de registros temporários. Faça a troca com os clientes parados e sem negociações pendentes. Espere pelo menos 120 segundos após a última requisição para expirar os pedidos anteriores. Preserve os arquivos das reservas PIX. Não compartilhe a mesma URL entre servidores com arquivos e travas independentes. O sistema de arquivos precisa suportar travas e substituições atômicas. Monitore disco e quantidade de arquivos. A divisão do diretório não aumenta por si só a capacidade do servidor.

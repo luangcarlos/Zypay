@@ -42,7 +42,11 @@ try {
   assert.equal(await send(bad), 401);
   const valid = await advertise(identity, url);
   assert.equal(await send(valid), 200);
-  const statuses = await Promise.all(Array.from({ length: 55 }, () => send(valid)));
+  // A cota é de 48 a cada 10 s. Uma rajada de 55 pode ser totalmente
+  // reposta em 1,7 s no servidor PHP serial. Mantemos a carga abaixo da
+  // cota de origem de 120 para testar apenas o limite por identidade.
+  const statuses = await Promise.all(Array.from({ length: 96 }, () => send(valid)));
+  assert.ok(statuses.every(status=>status===200 || status===429));
   assert.ok(statuses.includes(429));
   const other = await newIdentity();
   assert.equal(await send(await advertise(other, url), other), 200);

@@ -47,6 +47,9 @@ try {
 
 // Os 640 perfis usam o mesmo IP somente neste processo de teste.
 const env = { ZYPAY_IP_BURST: '5000', ZYPAY_JOIN_BURST: '1000' };
+const windowed=process.argv.includes('--window');
+if (windowed) env.ZYPAY_DIRECTORY_WINDOW='1';
+const ring=clients.map(c=>c.id).sort();
 const server = process.argv.includes('--apache') ? await isolatedApache(env) : await php(0, env);
 const url = server.url + 'p2p/bootstrap.php';
 try {
@@ -57,7 +60,14 @@ try {
       while (next < count) {
         const me = clients[next++], start = performance.now();
         const page = await request(url, me, 'sync', { ...fields, after: me.after || '' });
-        if (fields.inboxOnly) assert.ok(page.inboxOnly && !page.ids && !page.peers);
+        if (fields.window) {
+          const at=ring.indexOf(me.id), expected=[];
+          for(let j=-8;j<=8;j++) if(j)expected.push(ring[(at+j+count)%count]);
+          assert.ok(page.compact && page.next===null);
+          assert.deepEqual(page.ids,expected.sort());
+          assert.deepEqual(page.peers.map(c=>c.id),page.ids);
+        }
+        else if (fields.inboxOnly) assert.ok(page.inboxOnly && !page.ids && !page.peers);
         else me.after = page.next;
         times.push(performance.now() - start);
       }
@@ -66,16 +76,16 @@ try {
     const seconds = (performance.now() - started) / 1000;
     console.log(label, count, seconds.toFixed(2), 's,', Math.round(count/seconds), 'req/s, p95', Math.round(times[Math.floor(.95*count)]), 'ms');
   }
-  await round('Registros', {});
+  await round('Registros', windowed?{inboxOnly:true}:{});
   const first = clients[0], last = clients.at(-1);
   const start = (await request(url, first, 'directory')).serverTime;
-  await round('Renovações', { since: start });
+  await round('Renovações', windowed?{window:true}:{since:start});
   if (process.argv.includes('--inbox')) await round('Somente caixa e presença',{inboxOnly:true});
   if (process.argv.includes('--sustain')) {
     const started = performance.now();
     for (let i = 1; i <= 5; i++) {
       await delay(Math.max(0, started + 8500*i - performance.now()));
-      await round('Ciclo ' + i, { since: start });
+      await round('Ciclo ' + i, windowed?{window:true}:{since:start});
     }
   }
   const catalog = new Map();
@@ -106,10 +116,11 @@ try {
       await until(async () => (await tab.state())?.status === 'online', 'cliente');
       await panel(tab);
       await editBootstrap(tab, url);
-      await until(async () => (await tab.state()).active.length === count, 'leitura de todas as páginas pelo Chrome', 22000);
-      assert.equal((await tab.state()).registered, count);
+      const wanted=windowed?16:count;
+      await until(async () => (await tab.state()).active.length === wanted, 'leitura de diretório pelo Chrome', 22000);
+      assert.equal((await tab.state()).registered, wanted);
       assert.deepEqual(chrome.errors, []);
-      console.log('OK participante 641 no Chrome com os 640 IDs ativos');
+      console.log('OK participante 641 no Chrome com',wanted,'IDs na resposta');
     } finally { await chrome.close(); web.close(); }
   }
 } finally { await server.close(); }

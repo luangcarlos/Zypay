@@ -5,6 +5,21 @@ import { correlations,selectWitnesses } from '../payments/witnesses.js';
 import { commissionAddress,digest } from '../payments/rules.js';
 import { verifyPlan,confirmed } from '../payments/celo.js';
 import { mainnet,endpoints } from '../payments/rpc.js';
+import { readBytes,readJSON } from '../payments/response.js';
+
+const text=JSON.stringify({nome:'João'}),utf8=new TextEncoder().encode(text);
+function response() {
+  return new Response(new ReadableStream({start(stream) {
+    for (const byte of utf8) stream.enqueue(Uint8Array.of(byte));
+    stream.close();
+  }}),{headers:{'Content-Length':'1'}});
+}
+assert.deepEqual(await readBytes(response(),utf8.length),utf8);
+assert.deepEqual(await readJSON(response(),utf8.length),JSON.parse(text));
+await assert.rejects(readBytes(response(),text.length));
+await assert.rejects(readJSON(response(),text.length));
+await assert.rejects(readJSON(new Response(Uint8Array.of(34,255,34))));
+console.log('OK limite por bytes reais, UTF-8 fragmentado e codificação inválida');
 
 const node='a'.repeat(64),other='b'.repeat(64),third='c'.repeat(64);
 const anchor={id:other,sequence:1};

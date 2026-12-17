@@ -89,7 +89,9 @@ function fixture(code) {
       const input='0x'+raw.slice(raw.indexOf('a9059cbb'),raw.indexOf('a9059cbb')+200);
       const token='0xceba9300f2b948710d2653dd7b07f33a8b32118c';
       const tx={from:mock.wallet,to:token,hash,input,blockHash:'0x'+'a'.repeat(64),feeCurrency:'0x2f25deb3848c207fc8e0c34035b3ba7fc157602b'};
-      const receipt={transactionHash:hash,status:mock.revert?'0x0':'0x1',blockNumber:'0x60',blockHash:tx.blockHash,logs:[{address:token,
+      const position={blockNumber:'0x60',blockHash:tx.blockHash,transactionIndex:'0x'+mock.txs.length.toString(16)};
+      Object.assign(tx,position,{nonce:'0x'+(1+mock.txs.length).toString(16),type:'0x7b',value:'0x0',chainId:'0xa4ec'});
+      const receipt={...position,from:tx.from,to:tx.to,transactionHash:hash,status:mock.revert?'0x0':'0x1',logs:[{address:token,...position,transactionHash:hash,
         topics:['0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef',
           '0x'+mock.wallet.slice(2).toLowerCase().padStart(64,'0'),'0x'+input.slice(10,74)],data:'0x'+input.slice(74,138)}]};
       mock.chain[hash]={tx,receipt};

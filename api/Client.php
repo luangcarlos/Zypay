@@ -29,15 +29,22 @@ final class Client
     private function post(string $op, array $data): ?array
     {
         $ch = curl_init($this->url);
+        $body = '';
         curl_setopt_array($ch, [
             CURLOPT_POST=>true, CURLOPT_RETURNTRANSFER=>true, CURLOPT_FOLLOWLOCATION=>false,
+            CURLOPT_SSL_VERIFYPEER=>true, CURLOPT_SSL_VERIFYHOST=>2,
+            CURLOPT_WRITEFUNCTION=>static function ($curl, string $chunk) use (&$body): int {
+                if (strlen($body) + strlen($chunk) > 32768) return 0;
+                $body .= $chunk;
+                return strlen($chunk);
+            },
             CURLOPT_CONNECTTIMEOUT=>5, CURLOPT_TIMEOUT=>12, CURLOPT_PROTOCOLS=>CURLPROTO_HTTP|CURLPROTO_HTTPS,
             CURLOPT_HTTPHEADER=>['Content-Type: application/json'],
             CURLOPT_POSTFIELDS=>self::json(['zyApi'=>1,'cap'=>$this->cap,'op'=>$op]+$data)
         ]);
-        $body = curl_exec($ch);
+        $ok = curl_exec($ch);
         $status = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-        if (!is_string($body) || $status!==200 || strlen($body)>32768) throw new \RuntimeException("API HTTP $status");
+        if ($ok===false || $status!==200) throw new \RuntimeException("API HTTP $status");
         $response = json_decode($body,true,8,JSON_THROW_ON_ERROR);
         if (($response['service']??'')!=='zy-api-1') throw new \RuntimeException('Servidor incompatível.');
         return $response['item']??null;
