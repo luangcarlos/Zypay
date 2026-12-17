@@ -48,7 +48,8 @@ function fixture(code) {
       if (path==='decode/emv') return Response.json({emv:{transactionAmount:'10.00'}});
       if (path==='charge') {
         const {crc}=await import('/payments/rules.js');
-        const base=code.slice(0,-4).replace('540510.00',request.value===1?'54040.01':'54049.99');
+        const amount=(request.value/100).toFixed(2);
+        const base=code.slice(0,-4).replace('540510.00','54'+String(amount.length).padStart(2,'0')+amount);
         mock[request.correlationID]=request.value;
         return Response.json({charge:{...request,brCode:base+crc(base)}});
       }
@@ -454,34 +455,30 @@ async function scenario() {
   await a.run("receiveValue.value='10';receiveValue.dispatchEvent(new Event('input',{bubbles:true}))");
   assert.match(await a.run('liquidityHint.textContent'),/Liquidez disponível no Mercado: até R\$\s?50,00/);
   assert.equal(await a.run("receiveValue.form.querySelector('button').disabled"),false);
+  if (process.argv.includes('--pix-liquidity')) {
+    // Sem a etapa de R$ 0,01, o saldo USDC do mediador é conferido antes de existir qualquer PIX.
+    await a.run("mock.balance='0x10'");
+    await submit(a,{receiveValue:'10'},'[data-submit=submitReceiveAmount]');
+    await until(()=>a.run("/não tem saldo|Nenhum mediador/.test(payError.textContent)"),'mediador sem saldo recusado');
+    assert.equal(await a.run("!!document.getElementById('receiveCode')"),false);
+    assert.equal(await b.run("mock.woovi.filter(x=>x==='charge').length"),0);
+    assert.deepEqual(chrome.errors,[]);
+    console.log('OK PIX mediado: mediador sem saldo USDC é recusado antes de gerar qualquer cobrança PIX');
+    return;
+  }
   await submit(a,{receiveValue:'10'},'[data-submit=submitReceiveAmount]');
   await waitFor(a,'#receiveCode');
-  assert.equal(await a.run("import('/payments/rules.js').then(m=>m.pixCode(receiveCode.value).cents)"),1);
+  // PIX Copia e Cola com o valor total: sem etapa de R$ 0,01 no banco.
+  assert.equal(await a.run("import('/payments/rules.js').then(m=>m.pixCode(receiveCode.value).cents)"),1000);
+  assert.doesNotMatch(await a.run("document.querySelector('#screen').innerText"),/R\$\s?0,01/);
   await maker();
   // A oferta de 10 USDC atendeu R$ 10 (2 USDC) e continua no Mercado com o resto.
   assert.ok(await persisted(b,"db.state.offers.length===1 && db.state.offers[0].qty===8000000 && !db.state.offers[0].closed"));
-  await b.run('mock.first=true');
-  await act(b,'refreshOrder');
-  await until(()=>b.run("orderStatus.textContent.includes('restante')"),'teste de R$ 0,01');
-  if (process.argv.includes('--pix-liquidity')) {
-    // O mediador retira o USDC depois do PIX de teste: o restante não aparece e a denúncia é automática.
-    await a.run("mock.balance='0x10'");
-    await act(a,'refreshOrder');
-    await until(()=>persisted(a,"db.state.orders[0].fraud?.reason==='liquidity' && db.state.orders[0].failed==='liquidity'"),
-      'mediador sem liquidez após o teste');
-    assert.ok(await persisted(a,"!db.state.orders[0].pixChecked && !!db.state.orders[0].reportedAt"));
-    assert.match(await a.run("document.querySelector('#screen').innerText"),/Não pague o restante/);
-    await until(()=>persisted(b,'db.state.reports.length===1'),'denúncia automática recebida pelo mediador');
-    assert.equal(await b.run('mock.txs.length'),0);
-    assert.deepEqual(chrome.errors,[]);
-    console.log('OK PIX mediado: saque do mediador após o PIX de teste bloqueia o restante e gera denúncia automática');
-    return;
-  }
-  await act(a,'refreshOrder');
-  await until(()=>a.run("orderStatus.textContent.includes('restante')"),'liberação do QR restante');
-  assert.equal(await a.run("import('/payments/rules.js').then(m=>m.pixCode(receiveCode.value).cents)"),999);
   await b.run('mock.rest=true');
   await act(b,'refreshOrder');
+  await until(()=>b.run("orderStatus.textContent.includes('PIX recebido')"),'PIX integral recebido pelo mediador');
+  await act(a,'refreshOrder');
+  await until(()=>a.run("orderStatus.textContent.includes('PIX confirmado')"),'PIX confirmado ao recebedor');
   await sign(b);await settle(b,a,3);
   await done(a);await done(b);
   assert.equal(await b.run('parseInt(mock.txs[0].input.slice(74,138),16)'),1);
