@@ -54,8 +54,12 @@ try {
   await t.run("(()=>{const original=window.matchMedia;window.matchMedia=q=>q==='(display-mode: standalone)'?{matches:true}:original(q)})()");
   await click(t,'#theme');
   assert.equal(await t.run("!!document.querySelector('[data-action=installApp]')"),false);
+  await until(()=>t.run("/^v1\\.0\\.\\d+$/.test(document.querySelector('.drawer .app-version').textContent)"),'versão no menu');
+  assert.ok(await t.run("(()=>{const d=document.querySelector('.drawer').getBoundingClientRect(),v=document.querySelector('.drawer .app-version').getBoundingClientRect();return d.right-v.right<40 && d.bottom-v.bottom<60})()"),'versão no canto inferior direito');
   await click(t,'[data-action="navigate|Sobre o Zypay"]');
   await waitFor(t,'#termos');
+  await until(()=>t.run("/^Versão 1\\.0\\.\\d+ \\([0-9a-f]{12}\\)$/.test(document.querySelector('.about-version').textContent)"),'versão no Sobre');
+  assert.equal(await t.run('document.querySelectorAll("#licencas li").length'),6);
   assert.ok(await t.run("[termos,privacidade].every(el=>el.getBoundingClientRect().top-el.previousElementSibling.getBoundingClientRect().bottom>=10)"));
   await click(t,'#termos summary');
   await click(t,'#privacidade summary');
