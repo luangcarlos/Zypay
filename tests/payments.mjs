@@ -163,6 +163,14 @@ async function publish(side) {
   await waitFor(b,'dialog .primary');
   await click(b,'dialog .primary');
   await waitFor(b,'[data-action^=marketCancel]');
+  // A própria oferta aparece só na aba do seu tipo.
+  const other=side==='Venda'?'Compra':'Venda';
+  await act(b,'marketSelect|'+other);
+  await waitFor(b,'[data-action="marketSelect|'+other+'"][aria-selected=true]');
+  await waitFor(b,'#offerList');
+  assert.equal(await b.run("offerList.innerText.includes('Minha oferta de "+side.toLowerCase()+"')"),false);
+  await act(b,'marketSelect|'+side);
+  await waitFor(b,'[data-action^=marketCancel]');
 }
 async function maker() {
   await act(b,'navigate|Transferências');
