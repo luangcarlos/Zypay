@@ -251,6 +251,8 @@ if ($action === 'leave') {
     check(($after === '' || validId($after)) && is_int($since) && $since >= 0);
     if ($action === 'sync') {
         registerNode($card, $req['session'], $now, $group);
+        reportBoots($req['boots'] ?? null, $url, $now);
+        if (($req['wantBoots'] ?? false) === true) $result['federation'] = knownBoots($now);
         // Vizinhos públicos do operador. Nunca usar um endereço recebido do
         // cliente aqui, nem fazer requisições PHP para essas URLs.
         $neighbors = trim((string)getenv('ZYPAY_BOOTSTRAPS'));
