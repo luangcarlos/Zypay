@@ -17,6 +17,7 @@ O PHP aplica estes limites antes de gravar novas presenças. Todos aceitam ajust
 - `ZYPAY_IP_BURST` (120 a cada 5 s) e `ZYPAY_JOIN_BURST` (24 identidades novas por minuto) por IP ou prefixo IPv6 /64.
 - `ZYPAY_SUBNET_JOIN_BURST` (96 identidades novas por minuto) por faixa IPv4 /24 ou IPv6 /48, contra criação em massa a partir de um mesmo bloco de rede.
 - `ZYPAY_IDS_PER_HOUR` (240 IDs distintos por hora) por IP, contra a troca contínua de identidade. Redes com NAT compartilhado podem precisar de um valor maior.
+- `ZYPAY_BOOT_QUORUM` (3). Quantas faixas de rede diferentes precisam relatar outro bootstrap, em 24 horas, para este servidor divulgá-lo aos clientes.
 - `ZYPAY_MIN_FREE_MB` (64). Abaixo desse espaço livre, novas presenças, filas e consultas da API recebem HTTP 507, sem afetar as reservas de pagamento existentes.
 - `ZYPAY_MAX_LOAD` (desligado). Com um valor, por exemplo o número de núcleos, novas entradas e sondagens recebem HTTP 503 enquanto a carga média do servidor estiver acima dele. Sessões registradas continuam renovando a presença.
 

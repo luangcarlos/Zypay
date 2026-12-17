@@ -285,6 +285,47 @@ function activeCard(string $id, int $now): ?array
     return ($entry['seen'] ?? 0) > $now - PRESENCE_MS ? $entry['card'] : null;
 }
 
+// Malha entre bootstraps (fase 3 do plano de escala). Os clientes contam ao seu bootstrap quais
+// outros bootstraps verificaram. Um endereço só é divulgado depois de relatado a partir de 3 faixas
+// de rede diferentes nas últimas 24 horas. Os clientes ainda verificam cada um antes de usar.
+const BOOT_PATTERN = '~^https?://[a-z0-9.\[\]:-]+/(?:[a-zA-Z0-9._-]+/)*bootstrap\.php$~D';
+
+function reportBoots(mixed $urls, string $self, int $now): void
+{
+    if ($urls === null) return;
+    check(is_array($urls) && count($urls) <= 4);
+    $clean = [];
+    foreach ($urls as $value) {
+        check(is_string($value) && strlen($value) <= 512);
+        if ($value !== $self && preg_match(BOOT_PATTERN, $value)) $clean[] = $value;
+    }
+    if (!$clean) return;
+    $subnet = remoteSubnet();
+    segment('boots-0', function (&$rows) use ($clean, $subnet, $now) {
+        foreach ($rows as $url => $row) {
+            $row = array_filter($row, fn($t) => $t > $now - 86400000);
+            if ($row) $rows[$url] = $row; else unset($rows[$url]);
+        }
+        foreach ($clean as $url) {
+            if (!isset($rows[$url]) && count($rows) >= 256) continue;
+            $row = $rows[$url] ?? [];
+            if (!isset($row[$subnet]) && count($row) >= 64) continue;
+            $row[$subnet] = $now;
+            $rows[$url] = $row;
+        }
+    });
+}
+
+function knownBoots(int $now): array
+{
+    $out = [];
+    foreach (segment('boots-0') as $url => $row) {
+        if (count(array_filter($row, fn($t) => $t > $now - 86400000)) >= configuredLimit('ZYPAY_BOOT_QUORUM', 3)) $out[] = $url;
+    }
+    shuffle($out);
+    return array_slice($out, 0, 16);
+}
+
 // Índice da faixa de IDs (fase 2 do plano de escala). Os 3 bootstraps mais próximos de um ID
 // guardam em qual bootstrap o nó está registrado. É só um endereço: o anúncio assinado e atual
 // continua vindo do bootstrap do próprio nó.
