@@ -365,6 +365,21 @@ async function scenario() {
       return flagged;
     })`),['delivery','delivery']);
     console.log('OK prazo de entrega do mediador com denúncia automática única');
+    // Testemunha que vota outra carteira de comissão: negociação recusada e voto enviado como prova.
+    assert.deepEqual(await a.run(`(async()=>{
+      const [{Engine},{newIdentity},{signed},{digest,commissionAddress},{localRelease}]=await Promise.all([
+        import('/payments/engine.js'),import('/p2p/protocol.js'),import('/payments/journal.js'),import('/payments/rules.js'),import('/payments/release.js')]);
+      const witness=await newIdentity(),release=await localRelease(),id=crypto.randomUUID();
+      const client='a'.repeat(64),provider='b'.repeat(64),challenge=await digest(['zy-vote-1',id,client,provider,'']);
+      const vote=await signed(witness,{type:'vote',node:witness.id,id,challenge,at:Date.now(),work:witness.work,
+        commission:'0x'+'1'.repeat(40),release});
+      const side={commission:commissionAddress,release,server:'',votes:[vote]};
+      const punished=[];
+      const stub={punish:async list=>punished.push(...(list||[]).map(v=>v.data.node))};
+      const error=await Engine.prototype.certify.call(stub,id,client,provider,'zypay',side,{...side,votes:[]}).then(()=>'',e=>e.message);
+      return [/carteira/.test(error),punished.length===1 && punished[0]===witness.id];
+    })()`),[true,true]);
+    console.log('OK testemunha com outra carteira de comissão bloqueia a negociação e vira prova');
     return;
   }
   await a.run('mock.fail=true');
