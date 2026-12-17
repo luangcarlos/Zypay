@@ -37,7 +37,10 @@ const release='a'.repeat(64), previous='b'.repeat(64), stranger='c'.repeat(64);
 const commission='0x2994468a60f4843986bc0c7C604d2478aD7bDB46';
 const payer={commission,release};
 const vote=(who,r,role='node')=>({who,role,commission,release:r});
-assert.throws(()=>majority([vote(1,release,'bootstrap'),vote(2,previous)],payer),/comissão/);
 assert.equal(majority([vote(1,release,'bootstrap'),vote(2,previous)],payer,r=>r===previous).agree,2);
-assert.throws(()=>majority([vote(1,release,'bootstrap'),vote(2,stranger)],payer,r=>r===previous),/comissão/);
+// Versão desconhecida com a carteira oficial se abstém; sozinha não autoriza nada.
+assert.equal(majority([vote(1,release,'bootstrap'),vote(2,stranger),vote(3,stranger)],payer).agree,1);
+assert.throws(()=>majority([vote(2,stranger)],payer),/versão/);
+// Carteira errada continua votando contra.
+assert.throws(()=>majority([vote(1,release,'bootstrap'),{...vote(2,release),commission:'0x'+'9'.repeat(40)},{...vote(3,stranger),commission:'0x'+'9'.repeat(40)}],payer),/comissão/);
 console.log('OK repetição dos RPCs, rede conferida por 5 min e versões vizinhas na votação');
