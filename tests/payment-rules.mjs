@@ -4,7 +4,7 @@ import { keccak_256 } from '../auth/vendor/hashes/sha3.js';
 import { addressOf } from '../auth/wallet.js';
 import { newIdentity } from '../p2p/protocol.js';
 import { signed, validateBlock, validateReport, offender } from '../payments/journal.js';
-import { candidates, commissionAddress, convert, crc, digest, fee, invoiceCode, parseInvoice, pixCode, units } from '../payments/rules.js';
+import { capacity, liquidityShortage, pageOf, candidates, commissionAddress, convert, crc, digest, fee, invoiceCode, parseInvoice, pixCode, units } from '../payments/rules.js';
 import { quote, signStep, token, confirmed } from '../payments/celo.js';
 
 assert.equal(units('0,000001'),1);
@@ -26,6 +26,18 @@ const base='00020126360014BR.GOV.BCB.PIX0114teste@mail.com520400005303986540510.
 assert.equal(pixCode(base+crc(base)).cents,1000);
 assert.throws(()=>pixCode(base.replace('10.00','11.00')+crc(base)));
 assert.throws(()=>pixCode('teste@mail.com'));
+// Liquidez: a maior oferta única, limitada pelo teto do mediador; ofertas nunca se somam.
+const pool=[{...offer,node:'x'},{...offer,qty:5000000,node:'y'},{...offer,qty:9000000,node:'banned'},{...offer,qty:7000000,expires:1,node:'z'}];
+assert.equal(capacity(pool,'Venda',new Set(['banned']),()=>Infinity,2),2500);
+assert.equal(capacity(pool,'Venda',new Set(['banned']),o=>o.node==='y'?1500:Infinity,2),1500);
+assert.equal(capacity(pool,'Compra',new Set(),()=>Infinity,2),0);
+assert.match(liquidityShortage(2500),/R\$\s?25,00/);
+assert.match(liquidityShortage(0),/Sem liquidez/);
+const many=Array.from({length:23},(_,i)=>i);
+assert.deepEqual(pageOf(many,0,10),{page:0,pages:3,items:many.slice(0,10)});
+assert.deepEqual(pageOf(many,2,10).items,[20,21,22]);
+assert.equal(pageOf(many,9,10).page,2);
+assert.deepEqual(pageOf([],3,10),{page:0,pages:1,items:[]});
 console.log('OK precisão, taxas, ofertas integrais, validade, PIX Copia e Cola e CRC');
 
 const [a,b]=await Promise.all([newIdentity(),newIdentity()]);

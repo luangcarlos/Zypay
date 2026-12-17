@@ -430,12 +430,19 @@ async function scenario() {
   await act(a,'receivePage|PIX');
   assert.equal(await a.run("receiveValue.form.querySelector('button').disabled"),true);
   await submit(a,{receiveValue:'10'},'[data-submit=submitReceiveAmount]');
-  await until(()=>a.run("payError.textContent.includes('Sem oferta')"),'PIX bloqueado sem oferta');
+  await until(()=>a.run("payError.textContent.includes('Sem liquidez')"),'PIX bloqueado sem oferta');
   await b.run(`import('/integrations/store.js').then(m=>m.accessStore(mock.owner,s=>{
     s.woovi={token:'teste',phase:'connected',checked:Date.now(),revision:crypto.randomUUID()};
   },true))`);
   await publish('Venda');
   await until(()=>a.run("pixAvailability.textContent.includes('Há ofertas')"),'anúncio');
+  // Regra de liquidez: 10 USDC a R$ 5 atendem no máximo R$ 50. Acima disso o aviso aparece ao digitar.
+  await a.run("receiveValue.value='60';receiveValue.dispatchEvent(new Event('input',{bubbles:true}))");
+  await until(()=>a.run("liquidityHint.textContent.includes('acima da liquidez') && liquidityHint.textContent.includes('50,00')"),'aviso de liquidez');
+  assert.equal(await a.run("receiveValue.form.querySelector('button').disabled"),true);
+  await a.run("receiveValue.value='10';receiveValue.dispatchEvent(new Event('input',{bubbles:true}))");
+  assert.match(await a.run('liquidityHint.textContent'),/Liquidez disponível no Mercado: até R\$\s?50,00/);
+  assert.equal(await a.run("receiveValue.form.querySelector('button').disabled"),false);
   await submit(a,{receiveValue:'10'},'[data-submit=submitReceiveAmount]');
   await waitFor(a,'#receiveCode');
   assert.equal(await a.run("import('/payments/rules.js').then(m=>m.pixCode(receiveCode.value).cents)"),1);
