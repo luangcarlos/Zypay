@@ -1,7 +1,7 @@
 import { primary, installation, seeds, loopback } from './config.js';
 import { endpoint, trustedEndpoint, Bootstrap } from './bootstrap.js';
 import { Quality } from './quality.js';
-import { advertise, verifyCard, encryptSignal, decryptSignal } from './protocol.js';
+import { advertise, verifyCard, encryptSignal, decryptSignal, strongWork, strongIdentityWork } from './protocol.js';
 import { MAX_LINKS, MIN_LINKS, targets } from './topology.js';
 import { Link } from './rtc.js';
 import { Messages } from './messages.js';
@@ -60,6 +60,8 @@ export class Network {
     this.log('Nó local ' + this.id.slice(0, 12) + ' iniciado.');
     if (!this.rtcAvailable) this.log('WebRTC indisponível. Mensagens pelo bootstrap PHP.');
     this.bootstrap.start();
+    // Depois da primeira conexão, para não disputar CPU com a negociação inicial.
+    if (!strongWork(this.id, this.identity.work)) this.workTimer = setTimeout(() => this.upgradeWork(), 20000);
     this.monitor = setInterval(() => {
       const now = Date.now();
       this.messages.prune();
@@ -92,7 +94,26 @@ export class Network {
     }, 2000);
   }
 
+  // Identidades com a prova provisória de 12 bits calculam a definitiva em segundo
+  // plano. Até concluir, os outros nós a tratam como identidade fraca.
+  async upgradeWork() {
+    this.workAbort = new AbortController();
+    const started = Date.now();
+    this.log('Preparando a prova de trabalho da identidade em segundo plano.');
+    try {
+      const work = await strongIdentityWork(this.id, this.workAbort.signal);
+      if (this.closed || !strongWork(this.id, work)) return;
+      this.identity.work = work;
+      await this.store.put('local', 'identity', this.identity);
+      // O próximo anúncio já leva a prova nova.
+      if (this.card) this.card = { ...this.card, at: 0 };
+      this.log('Prova de trabalho concluída em ' + Math.round((Date.now() - started) / 1000) + ' s.');
+    } catch {}
+  }
+
   close() {
+    clearTimeout(this.workTimer);
+    this.workAbort?.abort();
     this.quality.flush(this);
     this.closed = true;
     clearInterval(this.monitor);
@@ -170,7 +191,8 @@ export class Network {
       id: this.id, host: this.bootstrap.url, preferred: this.bootstrap.preferred, status: this.bootstrap.state, enabled: this.bootstrap.enabled,
       bootstraps: [...this.boots], manual:[...this.bootstrap.manual], federated:[...this.federated.keys()],
       peers: Object.fromEntries([...connected, ...assisted].map(id => [id, {
-        via: this.cards.get(id)?.via ?? null, age: this.ages.age(id) }])), registered: this.registered, slots: this.links.size,
+        via: this.cards.get(id)?.via ?? null, age: this.ages.age(id), weak: !strongWork(id, this.cards.get(id)?.work) }])),
+      strongWork: strongWork(this.id, this.identity.work), registered: this.registered, slots: this.links.size,
       active: this.activeIds(), connected, assisted, onlinePeers:[...connected,...assisted],
       checkedBootstraps: [...this.bootstrap.checked].filter(([, until]) => until > Date.now()).map(([url]) => url),
       pending: this.messages.outbox.size,
@@ -353,10 +375,11 @@ export class Network {
     this.save('local', 'anchors', next);
   }
 
-  // Identidade jovem ou anunciada por um bootstrap divulgado, que o usuário não escolheu.
+  // Identidade jovem, com prova de trabalho provisória ou anunciada por um bootstrap
+  // divulgado, que o usuário não escolheu.
   risky(id, now = Date.now()) {
-    const via = this.cards.get(id)?.via;
-    return this.ages.young(id, now) || (!!via && this.federated.has(via));
+    const card = this.cards.get(id), via = card?.via;
+    return this.ages.young(id, now) || (!!via && this.federated.has(via)) || !strongWork(id, card?.work);
   }
 
   validated(url, source) {

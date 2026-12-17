@@ -222,3 +222,30 @@ for (const [env, expect, label] of [
   } finally { server.close(); }
 }
 console.log('OK PHP limita novas identidades por faixa de rede e por hora, protege o disco e descarta carga');
+
+// Prova de trabalho de 24 bits: provisória na criação, definitiva em segundo plano.
+{
+  const { strongWork, proofValid } = await import('../p2p/protocol.js');
+  const { WORK_BITS } = await import('../p2p/work.js');
+  assert.equal(WORK_BITS, 24);
+  const n = await network();
+  assert.equal(strongWork(n.id, n.identity.work), false);
+  assert.equal(await proofValid(n.id, n.identity.work), true);
+  assert.equal(n.risky(n.id), true);
+  const saved = [];
+  n.store.put = async (table, key, value) => { saved.push([table, key]); };
+  const started = Date.now();
+  await n.upgradeWork();
+  assert.equal(strongWork(n.id, n.identity.work), true);
+  assert.ok(saved.some(([t, k]) => t === 'local' && k === 'identity'));
+  console.log('OK prova definitiva de 24 bits calculada em segundo plano em ' + (Date.now() - started) + ' ms (Node, 1 núcleo)');
+  const strong = n.identity, weak = await newIdentity();
+  for (const [env, expect] of [[{}, [200, 200]], [{ ZYPAY_STRONG_WORK: '1' }, [200, 401]]]) {
+    const server = await php(0, env);
+    try {
+      const url = server.url + 'p2p/bootstrap.php';
+      assert.deepEqual([await sync(url, strong), await sync(url, weak)], expect);
+    } finally { server.close(); }
+  }
+  console.log('OK PHP aceita a prova provisória na transição e pode exigir só a de 24 bits');
+}

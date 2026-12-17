@@ -63,8 +63,12 @@ check(in_array($action, ['sync', 'signal', 'relay', 'leave', 'directory', 'asaas
 $card = $req['card'] ?? null;
 $id = $card['id'] ?? null;
 check(is_array($card) && count($card) === 7 && validId($id));
-check(is_int($card['work'] ?? null) && $card['work'] >= 0 && $card['work'] <= 4294967295
-    && str_starts_with(hash('sha256', 'zy2-work-v1:' . $id . ':' . $card['work']), '000'), 401);
+// Prova de trabalho v2 (24 bits). A v1 (12 bits) é aceita durante a transição, a menos
+// que o operador defina ZYPAY_STRONG_WORK=1 depois que os clientes atualizarem.
+check(is_int($card['work'] ?? null) && $card['work'] >= 0 && $card['work'] <= 4294967295, 401);
+$strongWork = str_starts_with(hash('sha256', 'zy2-work-v2:' . $id . ':' . $card['work']), '000000');
+check($strongWork || (getenv('ZYPAY_STRONG_WORK') !== '1'
+    && str_starts_with(hash('sha256', 'zy2-work-v1:' . $id . ':' . $card['work']), '000')), 401);
 $key = publicKey($card['key'] ?? null);
 check(hash('sha256', base64_decode($card['key'])) === $id, 401);
 verifySignature($key, 'zy2-request:' . $payload, $envelope['signature'] ?? null);
