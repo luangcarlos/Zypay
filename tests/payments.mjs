@@ -447,6 +447,8 @@ async function scenario() {
   await waitFor(a,'#receiveCode');
   assert.equal(await a.run("import('/payments/rules.js').then(m=>m.pixCode(receiveCode.value).cents)"),1);
   await maker();
+  // A oferta de 10 USDC atendeu R$ 10 (2 USDC) e continua no Mercado com o resto.
+  assert.ok(await persisted(b,"db.state.offers.length===1 && db.state.offers[0].qty===8000000 && !db.state.offers[0].closed"));
   await b.run('mock.first=true');
   await act(b,'refreshOrder');
   await until(()=>b.run("orderStatus.textContent.includes('restante')"),'teste de R$ 0,01');
