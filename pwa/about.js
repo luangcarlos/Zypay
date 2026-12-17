@@ -17,6 +17,7 @@ export function about() {
     <p>O principal diferencial do Zypay é a possibilidade de fazer pagamentos no cotidiano, usando o sistema PIX, por meio de negociações diretas entre os usuários.</p>
     <p>O Zypay não atua como banco, corretora ou custodiante de recursos financeiros. É uma ferramenta tecnológica que conecta pessoas, proporcionando autonomia, liberdade e independência em suas negociações.</p>
     <a class="secondary" href="${repo}" target="_blank" rel="noopener noreferrer">Ver repositório no GitHub</a>
+    <a class="secondary" href="${repo}-Android" target="_blank" rel="noopener noreferrer">Zypay para Android no GitHub</a>
     <a class="secondary" href="./downloads/Zypay.zip" download>Baixar Zypay completo</a>
     <a class="secondary" href="./downloads/Zypay-bootstrap.zip" download>Baixar somente o bootstrap</a>
     <a class="secondary" href="./downloads/Zypay-api.zip" download>Baixar somente a API</a>
@@ -32,7 +33,7 @@ export function about() {
     <p>O saldo em reais é uma estimativa baseada em ofertas do mercado ou em fontes externas. A liquidação em USDC ocorre na rede Celo. O preço pode variar, o ativo pode perder valor e uma oferta pode ficar indisponível. Antes de confirmar, confira o destinatário, a rede, o valor líquido, o gás, a comissão de 0,5% quando aplicável e eventuais tarifas do provedor.</p>
     <p>PIX e USDC são liquidados separadamente. A contraparte pode falhar mesmo depois de uma primeira parcela bem-sucedida. Verifique o crédito na instituição de pagamento e o estado da transação na rede. Em caso de dúvida, consulte o histórico antes de repetir o envio. Uma transferência confirmada na blockchain pode ser irreversível. Não há garantia de liquidez ou reembolso.</p>
     <h3>Disponibilidade e integrações</h3>
-    <p>Este software está em testes. Uma falha pode causar perda de fundos. O dispositivo, a rede, a versão do aplicativo, os servidores e os provedores externos afetam a disponibilidade. O sistema operacional pode suspender o aplicativo em segundo plano. Bloquear a tela não cancela operações já autorizadas. Revogue integrações e credenciais de API quando deixar de usá-las.</p>
+    <p>O dispositivo, a rede, a versão do aplicativo, e os servidores e os provedores externos de bootstrap são descentralizados e podem afetar a disponibilidade. O sistema operacional pode suspender o uso do aplicativo em segundo plano. Bloquear a tela não cancela operações já autorizadas. Revogue integrações e credenciais de API quando deixar de usá-las.</p>
     <h3>Disputas e alterações</h3>
     <p>Se suspeitar de fraude, contate sua instituição imediatamente e preserve os comprovantes. Publique apenas informações verdadeiras e necessárias. Uma denúncia registra uma alegação, sem determinar culpa. Consulte a data destes termos após atualizações. Permanecem resguardados os direitos previstos na legislação aplicável.</p>
   </details>

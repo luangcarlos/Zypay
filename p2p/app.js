@@ -189,16 +189,16 @@ async function start() {
   if (controller || restoring) return;
   const current = controller = new AbortController();
   try {
-    if (!isSecureContext || !crypto.subtle || !indexedDB || !navigator.locks || !channel)
+    if (!isSecureContext || !crypto.subtle || !globalThis.indexedDB || !navigator.locks)
       throw Error('Abra em HTTPS ou localhost com IndexedDB disponível.');
-    channel.postMessage({ action: 'status' });
+    channel?.postMessage({ action: 'status' });
     const { signal } = current;
     await navigator.locks.request(name, { signal }, async () => {
       const store = await openStore();
       if (signal.aborted) return store.close();
       try {
         node = new Network(store, publish, incoming => {
-          channel.postMessage({ incoming });
+          channel?.postMessage({ incoming });
           notify(incoming);
         });
         node.start();

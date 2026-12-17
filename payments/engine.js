@@ -216,13 +216,31 @@ export class Engine {
   }
   async payInvoice(code,api) {
     const inv = parseInvoice(code);
+    check(inv.node!==this.me && inv.to.toLowerCase()!==this.account.address.toLowerCase(),
+      'Esta cobrança é deste nó ou desta carteira. Use o código do destinatário em outro dispositivo.');
+    const previous=this.order(inv.id);
+    if (previous) {
+      check(previous.kind==='zypay' && previous.sender && previous.peer===inv.node &&
+        previous.agreement && invoiceCode(previous.agreement.data)===code,'O código diverge da cobrança registrada.');
+      check(!previous.archived,'Cobrança restaurada. Confira os comprovantes antes de tentar novamente.');
+      check(!previous.done,'Esta cobrança já foi paga. Consulte o extrato.');
+      check(!previous.failed && !previous.hashes && !previous.txs && !previous.paying,
+        'Esta cobrança já tem uma tentativa de envio. Consulte o andamento antes de continuar.');
+      check(!api && !previous.api,'Esta cobrança já foi registrada. Consulte a operação original.');
+      check(this.unlocked() && this.canSettle(previous),'A negociação está bloqueada.');
+    }
     const local=await exchange(this);
     const estimate=centsFor(inv.gross,local.price);
     check(!inv.cents || Math.abs(inv.cents-estimate)<=Math.max(1,inv.cents*0.05),
       'A cotação da cobrança diverge do mercado. Peça um novo código.');
     check(Math.max(estimate,inv.cents||0)<=5000 || this.account.protected,
       'Cadastre a senha de transações para enviar mais de R$ 50.');
-    check(!this.order(inv.id),stale);
+    if (previous) {
+      await this.checkTerms(previous);
+      previous.estimate=Math.max(previous.estimate||0,estimate);
+      await this.confirmLink(previous);
+      return previous;
+    }
     const request = {id:inv.id,kind:'zypay',wallet:this.account.address,cents:inv.cents||0,price:inv.price||0,invoice:await digest(code),
       ...await this.presentation(inv.id,inv.node,this.me)};
     const result = await this.mesh.request(inv.node,inv.id,'open',request);
@@ -287,10 +305,21 @@ export class Engine {
       tag,remote:identity};
     await this.verifyLink(o,link);
     o.link=await this.link(o);
-    check(await this.mesh.request(node,r.id,'ack',{id:r.id,tag,link:o.link})===true);
+    // O mesmo recibo assinado deve sobreviver à perda da resposta do destinatário.
+    // Uma nova assinatura para o mesmo acordo não é uma repetição válida do ACK.
+    if (normal) o.pendingAck=true;
+    else check(await this.mesh.request(node,r.id,'ack',{id:r.id,tag,link:o.link})===true);
     this.state.orders.unshift(o);
     await this.save();
+    if (normal) await this.confirmLink(o);
     return o;
+  }
+  async confirmLink(o) {
+    if (!o.pendingAck) return;
+    check(o.kind==='zypay' && o.sender && pending(o) && !o.txs && !o.hashes && this.canSettle(o));
+    check(await this.mesh.request(o.peer,o.id,'ack',{id:o.id,tag:o.tag,link:o.link})===true,wait);
+    delete o.pendingAck;
+    await this.save();
   }
   async open(from,r) {
     check(this.unlocked(),'Entre novamente para aceitar uma nova negociação.');
@@ -444,8 +473,9 @@ export class Engine {
     if (o.remote) check((o.sender?d.to:d.from).toLowerCase()===o.remote.wallet);
   }
   async review(o) {
-    check(o.sender && !o.hashes && !old(o) && this.canSettle(o),stale);
+    check(o.sender && !o.done && !o.failed && !o.hashes && !old(o) && this.canSettle(o),stale);
     await this.checkTerms(o);
+    await this.confirmLink(o);
     if (o.kind==='receivePix') check(o.credit,'Aguardando a confirmação do PIX.');
     const q = await celo.quote(o.agreement.data,o.tag);
     check(q.net>=o.agreement.data.minimum,'A taxa aumentou além do limite combinado. Atualize a cotação.');

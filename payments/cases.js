@@ -1,4 +1,4 @@
-import { sendDirect } from '../p2p/app.js';
+import { sendPeer } from '../p2p/app.js';
 import { validateReport } from './journal.js';
 const name='Zypay2-Public:'+new URL('../',import.meta.url).pathname.toLowerCase();
 const id=d=>[d.node,d.other,d.id].join('/');
@@ -43,7 +43,8 @@ export async function serveCases(node,{offset},reports) {
   if (latest.size>64) latest.clear();
   latest.set(node,Date.now());
   const list=reports.filter(r=>r.notice.data.details).reverse();
-  for (const report of list.slice(offset,offset+6))
-    await sendDirect(node,{protocol:'zy-pay-1',action:'report',report});
-  await sendDirect(node,{protocol:'zy-pay-1',action:'page',next:offset+6<list.length?offset+6:0});
+  const size=window.ZypayP2P.getState().assisted.includes(node)?1:6;
+  for (const report of list.slice(offset,offset+size))
+    await sendPeer(node,{protocol:'zy-pay-1',action:'report',report});
+  await sendPeer(node,{protocol:'zy-pay-1',action:'page',next:offset+size<list.length?offset+size:0});
 }

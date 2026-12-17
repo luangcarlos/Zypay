@@ -1,5 +1,6 @@
 export const primary = 'https://app.zypay.com.br/p2p/bootstrap.php';
-export const installation = new URL('./bootstrap.php', import.meta.url).href;
+export const android = new URL(import.meta.url).origin==='https://appassets.androidplatform.net';
+export const installation = android ? primary : new URL('./bootstrap.php', import.meta.url).href;
 export const seeds = [installation];
 // Somente para retirar endereços antigos de preferências, backups e anúncios.
 export const retired = value => /^https?:\/\/(?:zypay\.loan|wordpress1797367664840\.app\.runonflux\.io)(?:[:/]|$)/i.test(value);

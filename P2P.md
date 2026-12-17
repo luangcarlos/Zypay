@@ -1,6 +1,6 @@
 # Rede P2P do Zypay2
 
-Abra [o aplicativo no XAMPP](http://localhost/Zypay2/) com o Apache ativo. A rede inicia junto com a página e acompanha a navegação interna. Os controles ficam em **Configurações → P2P**. Para testar entre dois nós na mesma máquina, use perfis diferentes do navegador. Abas do mesmo perfil e origem compartilham a identidade e as conexões via Web Locks e BroadcastChannel.
+Abra [o aplicativo no XAMPP](http://localhost/Zypay2/app/) com o Apache ativo. A rede inicia junto com a página e acompanha a navegação interna. Os controles ficam em **Configurações → P2P**. Para testar entre dois nós na mesma máquina, use perfis diferentes do navegador. Abas do mesmo perfil e origem compartilham a identidade e as conexões via Web Locks e BroadcastChannel.
 
 ## Votos e página pública
 

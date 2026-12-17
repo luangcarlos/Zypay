@@ -39,9 +39,11 @@ try {
   await until(()=>t.run("!document.getElementById('drawer')"),'menu fechado');
   await click(t,'#theme');
   assert.equal(await t.run(`document.querySelector('[data-action="installApp"]').nextElementSibling.textContent.trim()`),'Sobre o Zypay');
+  await t.run("document.addEventListener('click',e=>{if(e.target.href?.endsWith('.apk')){e.preventDefault();window.download=e.target.href}},true);const nativeClick=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){if(this.href.endsWith('.apk')){window.download=this.href;return}nativeClick.call(this)}");
   await click(t,'[data-action=installApp]');
-  await waitFor(t,'.install-help[open]');
-  await click(t,'.install-help button');
+  await until(()=>t.run('!!window.download'),'download do APK');
+  assert.equal(await t.run('window.download'),'https://github.com/luangcarlos/Zypay-Android/releases/download/teste-'+
+    await t.run("import('./payments/release.js').then(m=>m.localRelease()).then(id=>id.slice(0,12))")+'/Zypay.apk');
   await until(()=>t.run("!document.getElementById('drawer')"),'menu fechado');
   await t.run("(()=>{const original=window.matchMedia;window.matchMedia=q=>q==='(display-mode: standalone)'?{matches:true}:original(q)})()");
   await click(t,'#theme');
@@ -55,12 +57,13 @@ try {
   assert.deepEqual(await t.run('Array.from(document.querySelectorAll("a[download]"),a=>new URL(a.href).pathname).sort()'),
     ['/downloads/Zypay-api.zip','/downloads/Zypay-bootstrap.zip','/downloads/Zypay.zip']);
   assert.equal(await t.run('document.querySelector("article a").href'),'https://github.com/luangcarlos/Zypay');
+  assert.equal(await t.run('document.querySelector("article a:nth-of-type(2)").href'),'https://github.com/luangcarlos/Zypay-Android');
   await t.cmd('Emulation.setDeviceMetricsOverride',{width:360,height:720,deviceScaleFactor:1,mobile:true});
   assert.ok(await t.run('document.documentElement.scrollWidth<=innerWidth'));
   const files=await t.run('caches.keys().then(async names=>(await (await caches.open(names[0])).keys()).map(r=>new URL(r.url).pathname))');
   assert.ok(files.includes('/index.php') && files.includes('/p2p/release.json'));
   assert.equal(files.filter(x=>x.endsWith('.php') && x!=='/index.php').length,0);
-  console.log('OK menu, instalação manual, Sobre, termos, privacidade, links, celular e cache só de arquivos estáticos');
+  console.log('OK menu, APK da mesma versão, Sobre, termos, privacidade, links, celular e cache só de arquivos estáticos');
   const normal=await chrome.tab(web.url,null);
   await until(()=>normal.run("!!navigator.serviceWorker.controller"),'Chrome fora do modo anônimo');
   await until(async()=>!(await normal.cmd('Page.getInstallabilityErrors')).installabilityErrors.length,'elegibilidade de instalação');

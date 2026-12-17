@@ -1,5 +1,5 @@
 import '../p2p/page.js';
-import { sendDirect } from '../p2p/app.js';
+import { sendPeer } from '../p2p/app.js';
 import { cachedCases,cacheReport,serveCases } from './cases.js';
 import { validateReport } from './journal.js';
 import { brl,usdc } from './rules.js';
@@ -54,10 +54,10 @@ async function accept(report,save) {
   if (save) {render();await cacheReport(report);}
 }
 async function refresh() {
-  const {connected,status}=net.getState();
+  const {onlinePeers:connected,status}=net.getState();
   $('network').textContent=(status==='online'?'Bootstrap conectado':'Bootstrap desconectado')+' · '+connected.length+' nó(s)';
   for (const node of connected)
-    sendDirect(node,{protocol,action:'cases',offset:offsets.get(node)||0}).catch(()=>{});
+    sendPeer(node,{protocol,action:'cases',offset:offsets.get(node)||0}).catch(()=>{});
   const stored=await cachedCases().catch(()=>[]);
   await Promise.allSettled(stored.filter(r=>{
     const d=r?.notice?.data;
@@ -65,8 +65,8 @@ async function refresh() {
   }).map(r=>accept(r,false)));
   render();
 }
-net.onMessage(({route,from,payload:p})=>{
-  if (route!=='direct' || p?.protocol!==protocol) return;
+net.onMessage(({route,from,live,payload:p})=>{
+  if (!live || !['direct','assisted'].includes(route) || p?.protocol!==protocol) return;
   if (p.action==='report') accept(p.report,true).catch(()=>{});
   if (p.action==='page' && Number.isInteger(p.next) && p.next>=0 && p.next<512) offsets.set(from,p.next);
   if (p.action==='cases') serveCases(from,p,[...records.values()]).catch(()=>{});

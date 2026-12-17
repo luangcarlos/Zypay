@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { verifyRelease } from '../payments/release.js';
 process.chdir(fileURLToPath(new URL('../',import.meta.url)));
 const digest=data=>createHash('sha256').update(data).digest('hex');
-const paths=['index.php','app.js','fraudes.html','manifest.webmanifest','service-worker.js',...['auth','integrations','payments','p2p','api','pwa'].flatMap(dir=>
+const paths=['index.php','app.js','main.js','fraudes.html','manifest.webmanifest','service-worker.js',...['auth','integrations','payments','p2p','api','pwa'].flatMap(dir=>
   readdirSync(dir,{recursive:true}).filter(f=>/\.(m?js|php|png)$/.test(f)).map(f=>dir+'/'+f.replaceAll('\\','/')))];
 const files=Object.fromEntries(paths.sort().map(p=>[p,digest(readFileSync(p))]));
 for (const path of paths.filter(p=>/^pwa\/icon-\d+\.png$/.test(p)))

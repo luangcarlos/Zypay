@@ -373,14 +373,24 @@ async function challenge(db,entry,purpose,phone,action) {
   });
 }
 
+const missingRecovery='Para recuperar a senha, é preciso integrar o TextBee e confirmar o celular previamente nesta conta.';
+async function recoveryAccount(db,username) {
+  const entry=validName(username) && await find(db,username);
+  if (!entry?.sms || !/^\+[1-9]\d{9,14}$/.test(entry.sms.phone) ||
+      !entry.sms.gateway || (await gateway(entry.id))?.hash!==entry.sms.gateway)
+    throw new AccountError(missingRecovery);
+  return entry;
+}
+export function checkRecovery(username) {
+  return exclusive(async db=>{await recoveryAccount(db,username);});
+}
 export function startReset(username) {
   return exclusive(async db=>{
     await verifyClient();
-    const entry=validName(username) && await find(db,username);
-    const complete=entry?.sms && await challenge(db,entry,'reset',entry.sms.phone,'redefinir a senha').catch(()=>null);
-    return (code,password)=>{
+    const entry=await recoveryAccount(db,username);
+    const complete=await challenge(db,entry,'reset',entry.sms.phone,'redefinir a senha');
+    const reset=(code,password)=>{
       validateNew(username,password);
-      if (!complete) throw new AccountError(invalidCode);
       return complete(code,async (database,row)=>{
         if (row.transaction) {
           const next=await derive(password,row.transaction.salt);
@@ -398,6 +408,7 @@ export function startReset(username) {
         return {account:row.id,revision:row.revision};
       });
     };
+    return {reset,suffix:entry.sms.phone.slice(-4)};
   });
 }
 

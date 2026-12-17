@@ -1,6 +1,6 @@
 import {
   AccountError, checks, isCurrent, login, nameHint, normalize, passwordRules, register,
-  readPrivateKey, updateAccount, validName, startReset,configureSms
+  readPrivateKey, updateAccount, validName, checkRecovery,startReset,configureSms
 } from './accounts.js';
 import { gateway } from './sms.js';
 
@@ -79,7 +79,7 @@ export function createAccess(ico, onEnter, onExit, onUpdate) {
     const progress = ready ? 5 : Math.min(4, Math.ceil([...input.value.slice(0, 32)].length / 4));
     meter.innerHTML = `<div class="strength-track">${[0,1,2,3,4].map(i =>
       '<i class="' + (i < progress ? 'on' : '') + '"></i>').join('')}</div>
-      <small>${ready ? 'Requisitos atendidos' : 'Requisitos da senha'}</small>`;
+      ${ready ? '<small>Requisitos atendidos</small>' : ''}`;
   }
 
   const tokenField='<label for="smsCode">Código recebido por SMS</label><input id="smsCode" inputmode="numeric" autocomplete="one-time-code" maxlength="8" required>';
@@ -108,9 +108,9 @@ export function createAccess(ico, onEnter, onExit, onUpdate) {
     smsScreen('Recuperação de senha',field('user','Nome de usuário','Seu usuário'),'Enviar código',async form=>{
       const name=$('user').value.trim().toLowerCase();
       if (!validName(name)) throw new AccountError('Informe seu usuário.');
-      const reset=await startReset(name);
+      const {reset,suffix}=await startReset(name);
       if (!form.isConnected) return;
-      smsScreen('Redefinir senha','<p>Se houver um celular confirmado via TextBee, você receberá um código válido por 5 minutos.</p>'+
+      smsScreen('Redefinir senha',`<p>Informe o código enviado para o seu celular com final -${suffix}.</p>`+
         tokenField+field('newpass','Nova senha','8 a 128 caracteres','password')+rules()+
         field('confirm','Confirmar nova senha','Repita a senha','password'),'Redefinir senha',async screen=>{
           const password=$('newpass').value;
@@ -124,6 +124,28 @@ export function createAccess(ico, onEnter, onExit, onUpdate) {
         });
       $('newpass').oninput=showRules;
     });
+    const input=$('user'),form=input.form,button=form.querySelector('.primary'),message=$('error');
+    let lookup,revision=0;
+    button.hidden=true;
+    input.oninput=()=>{
+      clearTimeout(lookup);
+      const name=input.value.trim().toLowerCase(),stamp=++revision;
+      button.hidden=true;
+      message.textContent='';
+      if (!name) return;
+      lookup=setTimeout(async()=>{
+        if (!form.isConnected || form.hasAttribute('aria-busy')) return;
+        try {
+          if (!validName(name)) throw new AccountError(nameHint);
+          await checkRecovery(name);
+          if (stamp===revision && form.isConnected) button.hidden=false;
+        } catch (err) {
+          if (stamp===revision && form.isConnected && !form.hasAttribute('aria-busy'))
+            message.textContent=err instanceof AccountError?err.message:'Não foi possível consultar a recuperação.';
+        }
+      },350);
+    };
+    if (input.value) input.oninput();
   }
   async function smsPanel(done) {
     const account=current,root=$('smsOptions');
@@ -186,7 +208,7 @@ export function createAccess(ico, onEnter, onExit, onUpdate) {
       field('user', 'Nome de usuário', 'Ex.: maria') + '<div class="hint" id="uh">' + nameHint + '</div>' +
       field('newpass', 'Senha', 'Crie uma senha', 'password') + rules() +
       field('confirm', 'Confirmar senha', 'Repita a senha', 'password') :
-      '<div class="tag">BEM-VINDO</div><h2>Entre na sua conta</h2><p>Acesse sua conta Zypay para continuar.</p>' +
+      '<div class="tag">BEM-VINDO</div>' +
       field('user', 'Nome de usuário', 'Seu usuário') + field('pass', 'Senha', 'Sua senha', 'password') +
       '<div class="right">' + link('Esqueci minha senha', 'recover') + '</div>') +
       '<div class="error" id="error" role="alert"></div><button class="primary" type="submit">' +

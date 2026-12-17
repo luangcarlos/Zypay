@@ -12,7 +12,14 @@ Aplicativo P2P de pagamentos, recebimentos e mercado de USDC na rede Celo. A int
 - O ZIP completo inclui os pacotes menores. Para oferecer o próprio ZIP completo sem redirecionar para o GitHub, coloque uma cópia de `Zypay.zip` em `downloads/`.
 - Para experimentar em localhost, execute `php -S 127.0.0.1:8080` na pasta extraída e abra `http://127.0.0.1:8080/`. O servidor embutido é apenas para desenvolvimento. Use um navegador atualizado com Web Crypto, Web Locks, IndexedDB e WebRTC.
 - A primeira conexão tenta https://app.zypay.com.br/p2p/bootstrap.php e registra automaticamente o bootstrap da instalação como alternativa. No painel P2P, você pode editar a preferência da rede e escolher separadamente o servidor autorizado a acessar o Asaas.
-- Após entrar, abra o menu lateral e escolha **Instalar aplicativo**. O saldo fica oculto inicialmente. A escolha de exibi-lo e a última consulta ficam cifradas por carteira no navegador. Sem conexão, os valores salvos servem apenas para consulta. O navegador pode suspender a execução em segundo plano. Faça e valide um backup antes de limpar dados, trocar de domínio ou desinstalar o aplicativo.
+- Após entrar pelo site, **Instalar aplicativo** baixa o [APK Android](https://github.com/luangcarlos/Zypay-Android) da mesma edição. A instalação exige confirmação no Android. O navegador, o APK e cada domínio usam armazenamentos distintos. Exporte e valide o backup cifrado antes de trocar de aplicativo, domínio, caminho ou dispositivo. Não use duas cópias da mesma identidade P2P simultaneamente.
+- O saldo fica oculto inicialmente. A escolha de exibi-lo e a última consulta ficam cifradas por carteira. Sem conexão, os valores salvos servem apenas para consulta. O sistema pode suspender a execução em segundo plano.
+
+## Atualizar sem misturar edições
+
+Extraia o ZIP completo em uma pasta de preparação. Publique a pasta de uma vez, mantendo a URL e o caminho de acesso. Se a hospedagem só permitir cópia gradual, envie primeiro os arquivos e `pwa/client.bin` e por último `p2p/release.json`. Mantenha o mesmo manifesto nos bootstraps. Não sobrescreva o conteúdo de um pacote com arquivos avulsos de outro commit. Invalide apenas o cache da hospedagem ou CDN. Feche e reabra as abas para ativar uma atualização pendente. Não limpe o armazenamento do navegador.
+
+Em HTTPS, o service worker valida a assinatura do manifesto e os hashes do cliente antes de trocar a edição local. Quando o pacote está ausente ou inválido, tenta a distribuição de arquivos individuais completa. Se ambos falharem, a edição válida anterior permanece ativa. Uma primeira instalação sem nenhum conjunto válido exige a correção do servidor. O arquivo `.htaccess` depende dos módulos e das permissões do servidor. O pacote não substitui HTTPS nem dispensa PHP para os serviços. Para conferir a publicação, use `node tools/check-host.mjs https://app.zypay.com.br/` no checkout da edição publicada.
 
 ## Documentação
 
@@ -24,8 +31,15 @@ Consulte os termos de uso e a política de privacidade na página **Sobre o Zypa
 
 No código-fonte do repositório, use Node.js 24 e PHP no PATH. Testes de navegador usam o Chrome e aceitam o caminho do executável na variável `ZYPAY_BROWSER`. Os testes de Apache foram preparados para XAMPP no Windows.
 
+Para atualizar as duas plataformas, mantenha os repositórios irmãos nas pastas `app` e `apk`, prepare as dependências Android conforme o README do APK e execute `node tools/sync.mjs`. O comando interrompe a preparação se os testes, a assinatura do APK ou a comparação dos manifestos falhar. Publique os dois commits com a mesma etiqueta `teste-` seguida dos 12 primeiros dígitos do SHA-256 de `p2p/release.json`. Anexe `Zypay.apk` à versão Android e somente os três ZIPs à versão web. Publique o APK antes de disponibilizar o site.
+
+Para preparar só a distribuição web e conferir seus testes de forma independente, execute os comandos abaixo.
+
 ```sh
 node tools/sign-release.mjs
+node tools/package.mjs
+node tests/updates.mjs
+node tests/upgrade.mjs
 node tests/payment-security.mjs
 node tests/payment-rules.mjs
 node tests/prices.mjs
@@ -34,7 +48,6 @@ node tests/payment-routes.mjs
 node tests/account-features.mjs
 node tests/payments.mjs --api
 node tests/payments.mjs
-node tools/package.mjs
 node tests/packages.mjs
 ```
 

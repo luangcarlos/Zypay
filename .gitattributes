@@ -1,2 +1,4 @@
 # A distribuição é validada byte a byte, inclusive em clones no Windows.
 * -text
+pwa/client.bin binary
+downloads/*.zip binary

@@ -96,7 +96,8 @@ export class Network {
         continue;
       }
       if (!Number.isInteger(card.work) || this.quality.blocked(card.id) ||
-          (!this.boots.has(card.via) && !trustedEndpoint(card.via, this.bootstrap.manual))) continue;
+          (!this.boots.has(card.via) && !this.bootstrap.neighbors.has(card.via) &&
+           !trustedEndpoint(card.via, this.bootstrap.manual))) continue;
       // A saída confirmada pelo bootstrap local dispensa aguardar a expiração do anúncio.
       const local = state === 'online' && complete && card.via === url;
       const listed = roster.has(card.id) || collecting.has(card.id) ||

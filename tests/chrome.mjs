@@ -35,11 +35,11 @@ export async function php(port = 0, env = {}) {
   return { url, port, close: () => { if (!child.killed) child.kill(); } };
 }
 
-export async function browser() {
+export async function browser(options=[]) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'zy2-test-'));
   const exe = process.env.ZYPAY_BROWSER || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
   const child = spawn(exe, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-    '--remote-debugging-port=0', '--user-data-dir=' + dir, 'about:blank'], { windowsHide: true, stdio: 'ignore' });
+    '--remote-debugging-port=0', '--user-data-dir=' + dir,...options,'about:blank'], { windowsHide: true, stdio: 'ignore' });
   let ws;
   async function close() {
     ws?.close();

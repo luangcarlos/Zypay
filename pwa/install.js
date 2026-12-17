@@ -1,14 +1,10 @@
 import {localRelease} from '../payments/release.js';
+import {android} from '../p2p/config.js';
 
-let invitation;
-window.addEventListener('beforeinstallprompt',event=>{
-  event.preventDefault();
-  invitation=event;
-});
-window.addEventListener('appinstalled',()=>{invitation=null;});
+window.addEventListener('beforeinstallprompt',event=>event.preventDefault());
 
 export async function startPWA() {
-  if (!isSecureContext || !navigator.serviceWorker) return;
+  if (android || !isSecureContext || !navigator.serviceWorker || navigator.serviceWorker.controller) return;
   try {
     const build=await localRelease();
     await navigator.serviceWorker.register(new URL('../service-worker.js?build='+build,import.meta.url),
@@ -20,27 +16,23 @@ export async function startPWA() {
 }
 
 export function browserMode() {
-  return !navigator.standalone && !document.referrer.startsWith('android-app://') &&
+  return !android && !navigator.standalone && !document.referrer.startsWith('android-app://') &&
     !['standalone','minimal-ui','fullscreen','window-controls-overlay'].some(mode=>matchMedia('(display-mode: '+mode+')').matches);
+}
+
+export function androidDownload(build) {
+  if (!/^[a-f0-9]{64}$/.test(build)) throw Error('Versão inválida.');
+  return 'https://github.com/luangcarlos/Zypay-Android/releases/download/teste-'+build.slice(0,12)+'/Zypay.apk';
 }
 
 export async function installApp(toast) {
   if (!browserMode()) return;
-  if (invitation) {
-    const event=invitation;
-    invitation=null;
-    try {await event.prompt();await event.userChoice;return;} catch {}
-  }
-  const dialog=document.createElement('dialog');
-  dialog.className='visual-dialog install-help';
-  dialog.setAttribute('aria-labelledby','installTitle');
-  dialog.innerHTML=`<h2 id="installTitle">Instalar aplicativo</h2>
-    <p>No Android ou computador, abra o menu do navegador e escolha “Instalar Zypay” ou “Adicionar à tela inicial”.</p>
-    <p>No iPhone ou iPad, abra no Safari, toque em Compartilhar e selecione “Adicionar à Tela de Início”.</p>
-    <p>Se a opção não aparecer, verifique se o aplicativo já está instalado ou abra o site em HTTPS fora do modo privado.</p>
-    <button type="button" class="primary">Entendi</button>`;
-  dialog.querySelector('button').onclick=()=>dialog.close();
-  dialog.onclose=()=>dialog.remove();
-  document.body.append(dialog);
-  dialog.showModal();
+  try {
+    const url=androidDownload(await localRelease());
+    const link=document.createElement('a');
+    link.href=url;
+    link.rel='noreferrer noopener';
+    link.referrerPolicy='no-referrer';
+    link.click();
+  } catch {toast('Não foi possível iniciar o download do APK.',false);}
 }

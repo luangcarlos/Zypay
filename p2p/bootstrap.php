@@ -228,6 +228,19 @@ if ($action === 'leave') {
     check(($after === '' || validId($after)) && is_int($since) && $since >= 0);
     if ($action === 'sync') {
         registerNode($card, $req['session'], $now, $group);
+        // Vizinhos públicos do operador. Nunca usar um endereço recebido do
+        // cliente aqui, nem fazer requisições PHP para essas URLs.
+        $neighbors = trim((string)getenv('ZYPAY_BOOTSTRAPS'));
+        if ($neighbors !== '') {
+            $result['neighbors'] = [];
+            foreach (array_slice(explode(',', $neighbors),0,8) as $value) {
+                $candidate = trim($value);
+                if (strlen($candidate) <= 512 && $candidate !== $url &&
+                    preg_match('~^https?://[a-z0-9.\[\]:-]+/(?:[a-zA-Z0-9._-]+/)*bootstrap\.php$~D',$candidate)) {
+                    $result['neighbors'][] = $candidate;
+                }
+            }
+        }
         mailbox($id, function (&$box) use (&$result, $id, $req) {
             $result['signals'] = collect($box['signals'], $id, $req['acks'] ?? [], 24);
             $result['messages'] = collect($box['messages'], $id, $req['messageAcks'] ?? [], 16);

@@ -1,6 +1,8 @@
 import { primary, installation, retired, loopback, seeds, trustedOrigins } from './config.js';
 import { signedRequest } from './protocol.js';
 import { MIN_LINKS } from './topology.js';
+import { localRelease } from '../payments/release.js';
+import { commissionAddress } from '../payments/rules.js';
 
 export function endpoint(value) {
   if (typeof value !== 'string' || value.length > 512) return null;
@@ -46,6 +48,7 @@ export class Bootstrap {
     this.checked = new Map();
     this.probes = new Map();
     this.cursors = new Map();
+    this.neighbors = new Set();
     this.state = 'offline';
     this.nextDirectory = 0;
     this.directoryIndex = 0;
@@ -82,6 +85,9 @@ export class Bootstrap {
 
   select(url) {
     this.node.sessions.clear();
+    for (const other of this.neighbors) this.checked.delete(other);
+    this.neighbors.clear();
+    this.nextDirectory=0;
     this.controller?.abort();
     this.controller = new AbortController();
     this.url = url;
@@ -132,16 +138,42 @@ export class Bootstrap {
     }
   }
 
+  // Apenas a origem da aplicação ou o servidor padrão podem publicar os
+  // vizinhos desta instalação. A lista não se propaga nem autoriza o Asaas.
+  updateNeighbors(entries) {
+    const next=new Set();
+    if ((this.url===installation || this.url===primary) && Array.isArray(entries)) {
+      for (const value of entries.slice(0,8)) {
+        const url=endpoint(value);
+        if (!url || url!==value || url===this.url || url===this.preferred) continue;
+        const {hostname,port}=new URL(url);
+        if (!loopback(hostname) && (port || !/^[a-z0-9.-]+\.[a-z]{2,63}$/.test(hostname))) continue;
+        next.add(url);
+      }
+    }
+    for (const url of this.neighbors) if (!next.has(url)) {
+      this.checked.delete(url);
+      this.cursors.delete(url);
+    }
+    this.neighbors=next;
+  }
+
   // Nunca enviar identidade, anúncios nem mensagens para um simples endereço recebido.
   async probe(url) {
-    if (url !== this.selected && !trustedEndpoint(url, this.manual)) throw Error('Origem não autorizada');
+    const federated=url!==this.selected && !trustedEndpoint(url,this.manual);
+    if (federated && !this.neighbors.has(url)) throw Error('Origem não autorizada');
     if ((this.checked.get(url) || 0) > Date.now()) return;
     if (!this.probes.has(url)) {
       const probe = crypto.randomUUID();
-      const request = this.fetchJSON(url, JSON.stringify({ probe }), null, 2048).then(data => {
+      const challenge=federated ? crypto.randomUUID().replaceAll('-','')+crypto.randomUUID().replaceAll('-','') : undefined;
+      const session=this.session;
+      const request = this.fetchJSON(url, JSON.stringify({ probe,challenge }), null, 2048).then(async data => {
         if (data.service !== 'zypay2-p2p-v2' || data.probe !== probe || data.endpoint !== url) {
           throw Error('Serviço de bootstrap inválido');
         }
+        if (federated && (data.challenge!==challenge || data.commission!==commissionAddress ||
+            data.release!==await localRelease() || this.session!==session || !this.neighbors.has(url)))
+          throw Error('Bootstrap incompatível');
         this.checked.set(url, Date.now() + 300000);
         this.node.validated(url);
       }).finally(() => this.probes.delete(url));
@@ -175,6 +207,7 @@ export class Bootstrap {
       }, signal);
       if (signal.aborted) return;
       const messages = data.messages ?? [];
+      this.updateNeighbors(data.neighbors);
       if (!Array.isArray(data.signals) || !Array.isArray(messages) ||
           data.signals.length > 24 || messages.length > 16) throw Error('Diretório inválido');
       // Servidores anteriores podem responder com a página completa.
@@ -294,7 +327,7 @@ export class Bootstrap {
 
   async discover(signal) {
     this.nextDirectory = Date.now() + (this.node.links.size < MIN_LINKS ? 15000 : 90000);
-    const others = [...this.node.boots].filter(url => url !== this.url && url !== this.preferred);
+    const others = [...new Set([...this.neighbors,...this.node.boots])].filter(url => url !== this.url && url !== this.preferred);
     if (!others.length) return;
     const url = others[this.directoryIndex++ % others.length];
     const after = this.cursors.get(url) || '';

@@ -18,7 +18,13 @@ export class Sessions {
   current(id,row) {
     const n = this.node, b = n.bootstrap;
     return !!row && this.rows.get(id) === row && !n.closed && b.enabled && b.state === 'online' &&
-      row.session === b.session && n.cards.get(id)?.via === b.url && !n.quality.blocked(id);
+      row.session === b.session && n.cards.get(id)?.via === row.via && this.allowed(row.via) &&
+      !n.quality.blocked(id);
+  }
+
+  allowed(via) {
+    const n=this.node,b=n.bootstrap;
+    return !!via && (via===b.url || n.boots?.has(via) || b.neighbors?.has(via));
   }
 
   confirmed(id,row,now) {
@@ -42,7 +48,7 @@ export class Sessions {
     const active = new Set(ids || n.activeIds());
     const remaining = MAX_LINKS - [...n.links.values()].filter(link => link.ready).length;
     const selected = new Set([...(plan || n.plan(active)).preferred].filter(id => active.has(id) &&
-      !n.links.get(id)?.ready && n.cards.get(id)?.via === b.url).slice(0, remaining));
+      !n.links.get(id)?.ready && this.allowed(n.cards.get(id)?.via)).slice(0, remaining));
     let changed = false;
     for (const [id,row] of this.rows) {
       if (row.drain > now && n.links.get(id)?.ready && this.current(id,row)) continue;
@@ -57,7 +63,7 @@ export class Sessions {
     for (const id of selected) {
       let row = this.rows.get(id);
       if (!row) {
-        row = {session:b.session,local:crypto.randomUUID(),until:0,next:now+START,cursor:0};
+        row = {session:b.session,via:n.cards.get(id).via,local:crypto.randomUUID(),until:0,next:now+START,cursor:0};
         this.rows.set(id,row);
       }
       row.drain=0;

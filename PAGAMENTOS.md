@@ -72,7 +72,7 @@ A troca entre PIX e Celo não é atômica. O mediador pode ficar offline, não h
 
 ## Confiança e distribuição
 
-O convite cifrado pode usar as rotas da malha. A negociação, o código PIX e as confirmações usam preferencialmente WebRTC direto. Se a rota direta falhar, dois nós no mesmo bootstrap podem negociar em sessão cifrada de ponta a ponta com desafios assinados e chaves efêmeras por direção. A fila do PHP não é comprovante de entrega ou de pagamento. Mensagens comuns da malha só podem convidar para conectar. O limite de cinco vizinhos inclui a conexão da negociação. Os canais sincronizam diretórios de nós e bootstraps.
+O convite cifrado pode usar as rotas da malha. A negociação, o código PIX e as confirmações usam preferencialmente WebRTC direto. Se a rota direta falhar, dois nós no mesmo bootstrap ou em servidores interligados podem negociar em sessão cifrada de ponta a ponta com desafios assinados e chaves efêmeras por direção. A fila do PHP não é comprovante de entrega ou de pagamento. Mensagens comuns da malha só podem convidar para conectar. O limite de cinco vizinhos inclui a conexão da negociação. Os canais sincronizam diretórios de nós e bootstraps.
 
 O diário local encadeia recibos pelo hash do bloco anterior de cada nó. Cada participante assina com a identidade P-256 do nó o resumo da negociação concluída. A movimentação de USDC usa separadamente a chave secp256k1 da carteira. O par de assinaturas circula na malha, com IDs e hashes, sem divulgar o código PIX ou as credenciais. A janela distribuída mantém até 2.048 blocos por perfil e compartilha os oito mais recentes ao conectar. Cada conta preserva seus próprios comprovantes. A rede não realiza consenso global nem garante que todos os nós tenham o mesmo histórico.
 

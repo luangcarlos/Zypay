@@ -97,8 +97,12 @@ try {
   await until(()=>t.run("document.querySelector('#smsTwo')?.checked"),'segundo fator ativado');
   await logout(t);
   await click(t,'[data-show=recover]');
+  await t.run(`user.value=${JSON.stringify(user)};user.dispatchEvent(new Event('input'))`);
+  await until(()=>t.run("!document.querySelector('#form .primary').hidden"),'TextBee confirmado');
+  assert.equal(await t.run('sent.length'),1);
   await submit(t,{user});
   await waitFor(t,'#smsCode');
+  assert.match(await t.run('document.querySelector("#form p").textContent'),/final -9999\./);
   const reset=await t.run('sent.at(-1)');
   assert.match(await submit(t,{smsCode:code,newpass:next,confirm:next}),/inválido/);
   await submit(t,{smsCode:reset,newpass:next,confirm:next});

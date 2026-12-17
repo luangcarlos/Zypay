@@ -283,6 +283,15 @@ async function scenario() {
     return jsQR(ctx.getImageData(0,0,c.width,c.height).data,c.width,c.height)?.data;
   })()`);
   assert.equal(image,code);
+  await act(b,'selectTab|Pagar');
+  await act(b,'selectMethod|Zypay');
+  await act(b,'transferOptions');
+  await act(b,'codePage');
+  await submit(b,{transferCode:code},'[data-submit=reviewPayment]');
+  await until(()=>b.run("payError.textContent.includes('deste nó')"),'bloqueio de cobrança própria');
+  await act(b,'navigate|Transferências');
+  await waitFor(b,'[data-action^=showOrder]');
+  await click(b,'[data-action^=showOrder]');
   await act(a,'navigate|Transferências');
   await act(a,'selectMethod|Zypay');
   await act(a,'transferOptions');
@@ -291,12 +300,31 @@ async function scenario() {
   assert.equal(await a.run('!!document.querySelector("#payPassword")'),false);
   await submit(a,{transferCode:code.replace('.2000000.','.1000000.').replace('.1000.5000000','.500.5000000')},'[data-submit=reviewPayment]');
   await until(()=>a.run("payError.textContent.includes('não confirmou')"),'rejeição de código adulterado');
+  await a.run(`(async()=>{
+    const {Mesh}=await import('./payments/mesh.js');
+    const original=Mesh.prototype.request;
+    Mesh.prototype.request=async function(...args){
+      const value=await original.apply(this,args);
+      if(args[2]==='ack'){Mesh.prototype.request=original;throw Error('ACK interrompido');}
+      return value;
+    };
+  })()`);
+  await submit(a,{transferCode:code},'[data-submit=reviewPayment]');
+  await until(()=>a.run("payError.textContent.includes('ACK interrompido')"),'perda de resposta');
   await act(a,'selectTab|Pagar');
   await act(a,'selectMethod|Zypay');
   await act(a,'nfcPage');
   await a.run(`mock.tag=${JSON.stringify(code)}`);
   await act(a,'enableNfc');
   await waitFor(a,'#payPassword');
+  await act(a,'selectTab|Pagar');
+  await act(a,'selectMethod|Zypay');
+  await act(a,'transferOptions');
+  await act(a,'codePage');
+  await submit(a,{transferCode:code},'[data-submit=reviewPayment]');
+  await waitFor(a,'#payPassword');
+  assert.equal(await a.run('mock.txs.length'),0);
+  console.log('OK cobrança própria recusada e retomada depois de perder o ACK e reler o código sem reenviar');
   assert.ok((await screen(a)).includes(commissionAddress));
   assert.match(await a.run("document.querySelector('#screen').innerText"),/0 nó\(s\) e 1 bootstrap/);
   await a.run('mock.fail=true');
@@ -310,6 +338,13 @@ async function scenario() {
   assert.equal(parseInt(txs[1].input.slice(74,138),16),10000);
   assert.equal('0x'+txs[1].input.slice(34,74),commissionAddress.toLowerCase());
   console.log('OK QR, rejeição de código falso, envio CIP-64, recuperação sem duplicar e duas assinaturas');
+  await act(a,'selectTab|Pagar');
+  await act(a,'selectMethod|Zypay');
+  await act(a,'transferOptions');
+  await act(a,'codePage');
+  await submit(a,{transferCode:code},'[data-submit=reviewPayment]');
+  await until(()=>a.run("payError.textContent.includes('já foi paga')"),'rejeição de cobrança paga');
+  assert.equal(await a.run('mock.txs.length'),2);
   await act(a,'navigate|Transferências');
   await act(a,'selectTab|Receber');
   await act(a,'receivePage|PIX');

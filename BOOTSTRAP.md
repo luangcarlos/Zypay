@@ -6,6 +6,8 @@
 4. Desative logs de corpos, cabeçalhos sensíveis e erros detalhados para o público. Limite abuso e monitore espaço, falhas e tempo de resposta. O operador recebe a credencial Asaas se alguém confiar neste servidor. Restrinja o acesso administrativo. Para restringir o uso do Asaas, configure `ZYPAY_ASAAS_NODES` com os IDs P2P permitidos separados por vírgulas e `ZYPAY_ASAAS_MAX_CENTS` com o teto por desembolso em centavos. Zero desativa desembolsos.
 5. Em Configurações → P2P, salve `https://seu-dominio/p2p/bootstrap.php` e verifique o indicador. A autorização para usar o Asaas é independente. Só marque a confiança se você conhece e aceita quem opera o servidor.
 
+Para interligar instalações, configure `ZYPAY_BOOTSTRAPS` no ambiente do PHP com até oito URLs HTTPS públicas de outros bootstraps, separadas por vírgulas. Configure também o caminho de volta nos outros servidores. Mantenha as versões e a carteira de comissão compatíveis. O cliente testa os endereços antes de anunciar a presença. Esse anúncio não concede permissão para uso do Asaas. É preciso ao menos um caminho comum de descoberta entre as redes.
+
 O bootstrap mantém arquivos temporários, processa sinalização, retransmite mensagens cifradas e pode encaminhar operações do Asaas. A carteira e a assinatura permanecem no dispositivo. Para atualizar, instale todos os arquivos da mesma distribuição juntos. Confira o [repositório](https://github.com/luangcarlos/Zypay) para obter os testes e a documentação.
 
 ## HTTPS e proxy reverso

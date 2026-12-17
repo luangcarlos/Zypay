@@ -22,7 +22,7 @@ export async function verifyRelease(raw,load=read) {
   check(version===2 && Array.isArray(history) && history.every(peer) && new Set(history).size===history.length &&
     await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},publicKey,
     bytes(signature),encode([version,files,history])),invalid);
-  for (const path of ['index.php','app.js','fraudes.html','manifest.webmanifest','service-worker.js',
+  for (const path of ['index.php','app.js','main.js','fraudes.html','manifest.webmanifest','service-worker.js',
     'pwa/about.js','pwa/install.js','pwa/icon-192.png','pwa/icon-180.png','pwa/icon-512.png','payments/public.js','p2p/page.js','auth/backup.js',
     'auth/sms.js','api/client.js','api/service.js','payments/prices.js','p2p/api.php','api/index.php',
     'auth/accounts.js','auth/wallet.js','auth/hash-worker.js','auth/order-worker.js','integrations/store.js',
@@ -30,6 +30,7 @@ export async function verifyRelease(raw,load=read) {
     'payments/rpc.js','payments/pix.js','payments/risk.js','payments/majority.js','p2p/trust.js',
     'payments/response.js','payments/mesh.js','p2p/app.js','p2p/network.js','p2p/rtc.js','p2p/http.php',
     'payments/ui.js','payments/vendor/qrcode-generator/qrcode.js','integrations/providers.js',
+    'payments/cases.js','pwa/boot.js',
     'p2p/bootstrap.js','p2p/protocol.js','p2p/messages.js','p2p/store.js','p2p/config.js','p2p/topology.js',
     'payments/rules.js','payments/release.js','p2p/sessions.js','p2p/bootstrap.php','p2p/files.php']) check(peer(files[path]),invalid);
   const paths=Object.keys(files);

@@ -59,7 +59,10 @@ try {
   })()`);
   await loggedOut(t);
   await click(t, '[data-show=recover]');
-  assert.match(await t.run("document.getElementById('screen').innerText"), /Enviar código/);
+  assert.equal(await t.run("!!document.querySelector('#form .primary').getClientRects().length"),false);
+  await t.run("document.getElementById('user').value='inexistente'; document.getElementById('user').dispatchEvent(new Event('input'))");
+  await until(()=>t.run("document.querySelector('#error').textContent.includes('integrar o TextBee')"),'sem recuperação');
+  assert.equal(await t.run("!!document.querySelector('#smsCode,#newpass')"),false);
   await click(t, login);
   assert.match(await submit(t, { user, pass: '' }), /Informe/);
   console.log('OK telas internas bloqueadas, sem atalho global ou recuperação simulada');
