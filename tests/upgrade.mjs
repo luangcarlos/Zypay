@@ -1,5 +1,5 @@
 // Abre uma conta na edição anterior e atualiza o servidor sem trocar origem ou perfil.
-import {browser,until} from './chrome.mjs';
+import {browser,until,delay} from './chrome.mjs';
 import {panel,signIn,waitFor} from './ui.mjs';
 import {isolatedApache} from './apache.mjs';
 import {execFileSync} from 'node:child_process';
@@ -62,8 +62,11 @@ try {
   }
   assert.equal(await current.run(wallet),address);
   assert.equal((await current.state()).id,id);
-  await until(()=>current.run("navigator.serviceWorker.getRegistration().then(r=>!!r.waiting||r.active.scriptURL.endsWith('"+expected+"'))"),'atualização verificada');
+  await until(()=>current.run("navigator.serviceWorker.getRegistration().then(r=>[r.waiting,r.active].some(w=>w?.scriptURL.endsWith('"+expected+"')))"),'atualização verificada');
   await current.close();
+  // O navegador só pode trocar o worker após o último cliente sair.
+  // Deixar concluir a ativação, sem forçar skipWaiting nem limpar o perfil.
+  await delay(1000);
   const next=await chrome.tab(server.url,t.browserContextId);
   await waitFor(next,'#pass');
   assert.equal(await next.run("import('./payments/release.js').then(m=>m.localRelease())"),expected);

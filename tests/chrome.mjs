@@ -42,6 +42,12 @@ export async function browser(options=[]) {
     '--remote-debugging-port=0', '--user-data-dir=' + dir,...options,'about:blank'], { windowsHide: true, stdio: 'ignore' });
   let ws;
   async function close() {
+    // O Edge pode iniciar o perfil em um processo diferente do lançador.
+    if(ws?.readyState===WebSocket.OPEN) {
+      const stopped=once(ws,'close').catch(()=>{});
+      ws.send(JSON.stringify({id:0,method:'Browser.close'}));
+      await Promise.race([stopped,delay(2000)]);
+    }
     ws?.close();
     if (child.exitCode === null) child.kill();
     const root = path.resolve(os.tmpdir());
@@ -96,7 +102,11 @@ export async function browser(options=[]) {
       if (init) await cmd('Page.addScriptToEvaluateOnNewDocument', { source: init });
       await cmd('Page.navigate', { url });
       return {
-        run, cmd, browserContextId, close: () => send('Target.closeTarget', { targetId }),
+        run, cmd, browserContextId, close: async () => {
+          await send('Target.closeTarget',{targetId});
+          await until(async()=>!(await send('Target.getTargets')).targetInfos.some(t=>t.targetId===targetId),
+            'fechamento da aba',10000);
+        },
         state: () => run('window.ZypayP2P?.getState()')
       };
     }

@@ -28,7 +28,13 @@ function observe() {
     }
     return send.call(this, raw);
   };
-  addEventListener('load', () => ZypayP2P.onMessage(msg => trace.inbox.push(msg)));
+  // A PWA pode terminar de verificar os módulos após o evento load.
+  const listen=()=>{
+    if (!window.ZypayP2P) return setTimeout(listen,20);
+    ZypayP2P.onMessage(msg=>trace.inbox.push(msg));
+    trace.ready=true;
+  };
+  listen();
 }
 
 const init = '(' + observe.toString() + ')();';
@@ -40,7 +46,7 @@ const deliver = (sender, id, payload) =>
 const received = tab => tab.run('trace.inbox');
 async function app(url, extra = '') {
   const tab = await chrome.tab(url, undefined, init + extra);
-  await until(async () => (await tab.state())?.status === 'online', 'registro PHP');
+  await until(async () => (await tab.state())?.status === 'online' && await tab.run('trace.ready'), 'registro PHP');
   return tab;
 }
 
@@ -52,7 +58,7 @@ try {
   const from = (await a.state()).id, to = (await b.state()).id;
   const direct = await deliver(a, to, { marker: 'via-direta' });
   assert.equal(direct.route, 'direct');
-  assert.deepEqual(await received(b), [{ from, id: direct.id, route: 'direct', payload: { marker: 'via-direta' } }]);
+  assert.deepEqual(await received(b), [{ from, id: direct.id, route: 'direct',live:false, payload: { marker: 'via-direta' } }]);
   assert.equal(await c.run('trace.rtc.length'), 0);
   assert.equal(await a.run('trace.http.length'), 0);
   console.log('OK envio dirigido por WebRTC, sem cópia para vizinho ou servidor');
@@ -60,7 +66,7 @@ try {
   await a.run('trace.dropDirect = true');
   const peer = await deliver(a, to, { marker: 'conteudo-p2p' });
   assert.equal(peer.route, 'peer');
-  assert.deepEqual((await received(b))[1], { from, id: peer.id, route: 'peer', payload: { marker: 'conteudo-p2p' } });
+  assert.deepEqual((await received(b))[1], { from, id: peer.id, route: 'peer',live:false, payload: { marker: 'conteudo-p2p' } });
   assert.equal((await received(c)).length, 0);
   const middle = await c.run('trace.rtc');
   assert.ok(middle.some(m => m.packet.from === from && m.packet.to === to));
@@ -120,7 +126,7 @@ try {
   await until(async () => (await received(right)).some(m => m.payload.marker === 'recarga'), 'primeira entrega');
   await delay(500);
   await right.cmd('Page.reload');
-  await until(async () => (await right.state())?.status === 'online', 'reabertura sem WebRTC');
+  await until(async () => (await right.state())?.status === 'online' && await right.run('trace.ready'), 'reabertura sem WebRTC');
   const resent = await pending;
   assert.equal(resent.route, 'bootstrap');
   assert.equal((await received(right)).length, 0);
