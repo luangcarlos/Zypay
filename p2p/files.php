@@ -285,6 +285,42 @@ function activeCard(string $id, int $now): ?array
     return ($entry['seen'] ?? 0) > $now - PRESENCE_MS ? $entry['card'] : null;
 }
 
+// Índice da faixa de IDs (fase 2 do plano de escala). Os 3 bootstraps mais próximos de um ID
+// guardam em qual bootstrap o nó está registrado. É só um endereço: o anúncio assinado e atual
+// continua vindo do bootstrap do próprio nó.
+const INDEX_MS = 900000;
+
+function indexSegment(string $id): string
+{
+    return 'index-' . partition($id);
+}
+
+function indexNode(array $card, int $now, string $group): void
+{
+    $id = $card['id'];
+    segment(indexSegment($id), function (&$rows) use ($id, $card, $now, $group) {
+        $rows = array_filter($rows, fn($r) => $r['expires'] > $now);
+        $old = $rows[$id] ?? null;
+        if ($old && $old['at'] > $card['at']) return;
+        if (!$old) {
+            checkDisk();
+            checkSource($group, $now, $id);
+            // Cheio: sai a entrada que vence primeiro. Cada entrada custa prova de trabalho e cota de IP.
+            if (count($rows) >= 2048) {
+                uasort($rows, fn($a, $b) => $a['expires'] <=> $b['expires']);
+                array_shift($rows);
+            }
+        }
+        $rows[$id] = ['via' => $card['via'], 'at' => $card['at'], 'expires' => $now + INDEX_MS];
+    });
+}
+
+function indexedHome(string $id, int $now): ?string
+{
+    $row = segment(indexSegment($id))[$id] ?? null;
+    return ($row['expires'] ?? 0) > $now ? $row['via'] : null;
+}
+
 function registerNode(array $card, string $session, int $now, string $group): void
 {
     $id = $card['id'];
