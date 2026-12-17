@@ -126,7 +126,7 @@ async function settle(sender,receiver,n) {
     assert.equal(await sender.run('mock.txs.length'),n-2);
     const chain=await sender.run('mock.chain');
     await receiver.run(`Object.assign(mock.chain,${JSON.stringify(chain)})`);
-    if (n===3) await Promise.all([act(receiver,'refreshOrder'),act(sender,'refreshOrder')]);
+    if (n===3) await Promise.all([receiver.run("document.querySelector('[data-action=refreshOrder]')?.click()"),act(sender,'refreshOrder')]);
     else await act(sender,'refreshOrder');
   }
   await until(()=>sender.run(`mock.txs.length===${n}`),'publicação de todos os envios',20000);
@@ -249,13 +249,14 @@ async function apiScenario(){
     assert.equal(await a.run('mock.txs.length'),0);
     assert.equal((await payer.transacao(order.id)).status,'autorizada');
     assert.equal((await payer.confirmar(order.id)).status,'processando');
-    await settle(a,b,2);
+    await settle(a,b,3);
     await done(a);await done(b);
     assert.equal((await merchant.transacao(order.id)).concluida,true);
     assert.equal((await payer.confirmar(order.id)).status,'concluida');
     assert.equal((await payer.pagar(invoice.codigo,'pagamento-001',1000)).status,'concluida');
     assert.equal((await payer.extrato()).total,1);
-    assert.equal(await a.run('mock.txs.length'),2);
+    assert.equal(await a.run('mock.txs.length'),3);
+    assert.equal(await a.run('parseInt(mock.txs[0].input.slice(74,138),16)'),1);
     assert.deepEqual(chrome.errors,[]);
     console.log('OK API PHP própria e bootstrap externo, cifra, idempotência, saldo, cobrança, autorização e liquidação simulada.');
   } finally {server.close();}
@@ -329,16 +330,55 @@ async function scenario() {
   console.log('OK cobrança própria recusada e retomada depois de perder o ACK e reler o código sem reenviar');
   assert.ok((await screen(a)).includes(commissionAddress));
   assert.match(await a.run("document.querySelector('#screen').innerText"),/0 nó\(s\) e 1 bootstrap/);
+  if (process.argv.includes('--liquidity')) {
+    // Teste de liquidez: só o envio de 0,000001 USDC sai antes de cada nova conferência de saldo.
+    const text=t=>t.run("document.querySelector('#screen').innerText");
+    await sign(a);
+    await until(()=>a.run('mock.txs.length===1'),'teste publicado');
+    await a.run("mock.balance='0x10'");
+    await act(a,'refreshOrder');
+    await until(async()=>(await text(a)).includes('Saldo USDC insuficiente'),'remetente sem saldo após o teste');
+    assert.equal(await a.run('mock.txs.length'),1);
+    await a.run("mock.balance='0x3b9aca00'");
+    await b.run(`Object.assign(mock.chain,${JSON.stringify(await a.run('mock.chain'))});mock.balance='0x10'`);
+    await act(a,'refreshOrder');
+    await until(()=>persisted(b,"db.state.orders[0].fraud?.reason==='liquidity' && db.state.orders[0].failed==='liquidity'"),
+      'fraude de liquidez detectada pelo recebedor');
+    await until(async()=>/não confirmou os dados ou o saldo/.test(await text(a)),'recusa do restante');
+    assert.equal(await a.run('mock.txs.length'),1);
+    assert.ok(await persisted(b,'!!db.state.orders[0].reportedAt && db.state.reports.length===1'));
+    await until(()=>persisted(a,'db.state.reports.length===1'),'denúncia automática propagada');
+    await act(a,'refreshOrder');
+    assert.equal(await a.run('mock.txs.length'),1);
+    assert.deepEqual(chrome.errors,[]);
+    console.log('OK transferência direta: teste mínimo, saldo conferido de novo, saque após o teste denunciado sem enviar o restante');
+    // Prazo de entrega do mediador: só denuncia depois da janela e nunca em ordem concluída ou direta.
+    assert.deepEqual(await a.run(`import('/payments/engine.js').then(async m=>{
+      const flagged=[],stub={flagFraud:async(o,reason)=>{flagged.push(reason);}},watch=o=>m.Engine.prototype.watchDelivery.call(stub,o);
+      const base={kind:'payPix',sender:true,agreement:{data:{}}};
+      await watch({...base,confirmedAt:Date.now()-m.deliveryWindow+60000});
+      await watch({...base,confirmedAt:Date.now()-m.deliveryWindow});
+      await watch({...base,confirmedAt:Date.now()-m.deliveryWindow,done:1});
+      await watch({...base,confirmedAt:Date.now()-m.deliveryWindow,fraud:{}});
+      await watch({kind:'zypay',agreement:{data:{}},confirmedAt:1});
+      await watch({kind:'receivePix',agreement:{data:{}},pixPaidAt:1,pilot:'0x1'});
+      return flagged;
+    })`),['delivery','delivery']);
+    console.log('OK prazo de entrega do mediador com denúncia automática única');
+    return;
+  }
   await a.run('mock.fail=true');
   await sign(a);
   await until(()=>a.run('mock.txs.length===1'),'timeout simulado');
   await act(a,'refreshOrder');
-  await settle(a,b,2);
+  await settle(a,b,3);
   await done(a);await done(b);
   const txs=await a.run("mock.txs");
-  assert.equal(parseInt(txs[0].input.slice(74,138),16),1986000);
-  assert.equal(parseInt(txs[1].input.slice(74,138),16),10000);
-  assert.equal('0x'+txs[1].input.slice(34,74),commissionAddress.toLowerCase());
+  // Transferência direta: teste de 0,000001 USDC, restante e comissão.
+  assert.equal(parseInt(txs[0].input.slice(74,138),16),1);
+  assert.equal(parseInt(txs[1].input.slice(74,138),16),1983999);
+  assert.equal(parseInt(txs[2].input.slice(74,138),16),10000);
+  assert.equal('0x'+txs[2].input.slice(34,74),commissionAddress.toLowerCase());
   console.log('OK QR, rejeição de código falso, envio CIP-64, recuperação sem duplicar e duas assinaturas');
   await act(a,'selectTab|Pagar');
   await act(a,'selectMethod|Zypay');
@@ -346,7 +386,7 @@ async function scenario() {
   await act(a,'codePage');
   await submit(a,{transferCode:code},'[data-submit=reviewPayment]');
   await until(()=>a.run("payError.textContent.includes('já foi paga')"),'rejeição de cobrança paga');
-  assert.equal(await a.run('mock.txs.length'),2);
+  assert.equal(await a.run('mock.txs.length'),3);
   await act(a,'navigate|Transferências');
   await act(a,'selectTab|Receber');
   await act(a,'receivePage|PIX');
@@ -365,6 +405,20 @@ async function scenario() {
   await b.run('mock.first=true');
   await act(b,'refreshOrder');
   await until(()=>b.run("orderStatus.textContent.includes('restante')"),'teste de R$ 0,01');
+  if (process.argv.includes('--pix-liquidity')) {
+    // O mediador retira o USDC depois do PIX de teste: o restante não aparece e a denúncia é automática.
+    await a.run("mock.balance='0x10'");
+    await act(a,'refreshOrder');
+    await until(()=>persisted(a,"db.state.orders[0].fraud?.reason==='liquidity' && db.state.orders[0].failed==='liquidity'"),
+      'mediador sem liquidez após o teste');
+    assert.ok(await persisted(a,"!db.state.orders[0].pixChecked && !!db.state.orders[0].reportedAt"));
+    assert.match(await a.run("document.querySelector('#screen').innerText"),/Não pague o restante/);
+    await until(()=>persisted(b,'db.state.reports.length===1'),'denúncia automática recebida pelo mediador');
+    assert.equal(await b.run('mock.txs.length'),0);
+    assert.deepEqual(chrome.errors,[]);
+    console.log('OK PIX mediado: saque do mediador após o PIX de teste bloqueia o restante e gera denúncia automática');
+    return;
+  }
   await act(a,'refreshOrder');
   await until(()=>a.run("orderStatus.textContent.includes('restante')"),'liberação do QR restante');
   assert.equal(await a.run("import('/payments/rules.js').then(m=>m.pixCode(receiveCode.value).cents)"),999);
@@ -401,14 +455,14 @@ async function scenario() {
       await waitFor(a,'[data-action^=showOrder]');
       await click(a,'[data-action^=showOrder]');
       await waitFor(a,'#payPassword');
-      assert.equal(await a.run('mock.txs.length'),3);
+      assert.equal(await a.run('mock.txs.length'),4);
       await b.run(`Object.assign(mock.chain,${JSON.stringify(initial.chain)})`);
       await sign(a);
     } else {
       await lock(a);
       await b.run(`Object.assign(mock.chain,${JSON.stringify(initial.chain)})`);
     }
-    await until(()=>a.run('mock.txs.length===5'),'assinatura e envio das próximas etapas',34000);
+    await until(()=>a.run('mock.txs.length===6'),'assinatura e envio das próximas etapas',34000);
     const chain=await a.run('mock.chain');
     await b.run(`Object.assign(mock.chain,${JSON.stringify(chain)})`);
     await until(()=>persisted(b,'db.state.orders[0].readyPix'),'PIX para autorizar',32000);
@@ -422,7 +476,7 @@ async function scenario() {
     await until(()=>b.run("mock.woovi.includes('payment/approve')"),'PIX autorizado com tela bloqueada',32000);
     await until(()=>persisted(b,'db.state.orders[0].done'),'recibo na tela bloqueada',34000);
     assert.equal(await b.run("mock.woovi.filter(p=>p==='payment/approve').length"),1);
-    assert.equal(await a.run("mock.txs.length"),5);
+    assert.equal(await a.run("mock.txs.length"),6);
     assert.ok(await persisted(b,'db.state.audits.length>=1'));
     assert.deepEqual(chrome.errors,[]);
     console.log('OK assinatura por etapa, continuação '+(process.argv.includes('--resume')?'após reinício':'durante bloqueio')+
@@ -431,18 +485,18 @@ async function scenario() {
   }
   if (process.argv.includes('--stop')) {
     await waitFor(a,'[data-action=stopAfterTest]');
-    assert.equal(await a.run('mock.txs.length'),3);
+    assert.equal(await a.run('mock.txs.length'),4);
     await act(a,'stopAfterTest');
     await click(a,'dialog .primary');
     await until(()=>a.run("orderStatus.textContent.includes('Encerrado após o teste')"),'teste interrompido');
-    assert.equal(await a.run('mock.txs.length'),3);
+    assert.equal(await a.run('mock.txs.length'),4);
     assert.equal(await b.run("mock.woovi.includes('payment')"),false);
     assert.match(await a.run('orderReputation.innerText'),/0 de 3/);
     assert.deepEqual(chrome.errors,[]);
     console.log('OK encerramento após o teste sem enviar restante, comissão ou PIX');
     return;
   }
-  await settle(a,b,5);
+  await settle(a,b,6);
   await maker();
   await waitFor(b,'#payPassword');
   assert.equal(await b.run("mock.woovi.includes('payment')"),false);
@@ -483,7 +537,7 @@ async function scenario() {
     await tryTransfer();
     await waitFor(b,'#payPassword');
     await sign(b);
-    await until(()=>b.run("orderStatus.textContent.includes('revertida')"),'reversão do principal');
+    await until(()=>b.run("/revertid/.test(orderStatus.textContent)"),'reversão do teste');
     const text=await b.run('orderReputation.innerText');
     assert.ok(text.includes(i+' de 3'),text);
     assert.equal(text.includes('bloqueado localmente'),i===3);
