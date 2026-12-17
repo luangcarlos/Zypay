@@ -13,6 +13,13 @@ try {
         return original(url,options);
       }
       if (sessionStorage.offline || u.hostname==='app.zypay.com.br') throw Error('offline');
+      if (u.host==='api.github.com') {
+        // Sem APK da mesma versão da PWA: o menu deve usar o APK mais recente publicado.
+        if (u.pathname.includes('/releases/tags/')) return new Response('{}',{status:404});
+        const apk=tag=>({draft:false,published_at:tag==='teste-000000000002'?'2026-12-17T04:00:00Z':'2026-12-17T03:00:00Z',
+          assets:[{name:'Zypay.apk',browser_download_url:'https://github.com/luangcarlos/Zypay-Android/releases/download/'+tag+'/Zypay.apk'}]});
+        return Response.json([apk('teste-000000000001'),apk('teste-000000000002'),{draft:true,assets:[]}]);
+      }
       if (u.host==='api.coinbase.com') return Response.json({data:{currency:'USDC',rates:{BRL:'5.00'}}});
       if (u.host==='api.mercadobitcoin.net') return Response.json([{pair:'USDC-BRL',last:'5.00'}]);
       const {id,method}=JSON.parse(options.body);
@@ -42,8 +49,7 @@ try {
   await t.run("document.addEventListener('click',e=>{if(e.target.href?.endsWith('.apk')){e.preventDefault();window.download=e.target.href}},true);const nativeClick=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){if(this.href.endsWith('.apk')){window.download=this.href;return}nativeClick.call(this)}");
   await click(t,'[data-action=installApp]');
   await until(()=>t.run('!!window.download'),'download do APK');
-  assert.equal(await t.run('window.download'),'https://github.com/luangcarlos/Zypay-Android/releases/download/teste-'+
-    await t.run("import('./payments/release.js').then(m=>m.localRelease()).then(id=>id.slice(0,12))")+'/Zypay.apk');
+  assert.equal(await t.run('window.download'),'https://github.com/luangcarlos/Zypay-Android/releases/download/teste-000000000002/Zypay.apk');
   await until(()=>t.run("!document.getElementById('drawer')"),'menu fechado');
   await t.run("(()=>{const original=window.matchMedia;window.matchMedia=q=>q==='(display-mode: standalone)'?{matches:true}:original(q)})()");
   await click(t,'#theme');
@@ -63,7 +69,7 @@ try {
   const files=await t.run('caches.keys().then(async names=>(await (await caches.open(names[0])).keys()).map(r=>new URL(r.url).pathname))');
   assert.ok(files.includes('/index.php') && files.includes('/p2p/release.json'));
   assert.equal(files.filter(x=>x.endsWith('.php') && x!=='/index.php').length,0);
-  console.log('OK menu, APK da mesma versão, Sobre, termos, privacidade, links, celular e cache só de arquivos estáticos');
+  console.log('OK menu, APK publicado mais recente, Sobre, termos, privacidade, links, celular e cache só de arquivos estáticos');
   const normal=await chrome.tab(web.url,null);
   await until(()=>normal.run("!!navigator.serviceWorker.controller"),'Chrome fora do modo anônimo');
   await until(async()=>!(await normal.cmd('Page.getInstallabilityErrors')).installabilityErrors.length,'elegibilidade de instalação');
