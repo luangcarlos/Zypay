@@ -1032,6 +1032,20 @@ function notesSave(ids) {
     state.notesCleared = [...list].slice(-NOTES_MAX);
   }, true).catch(() => {});
 }
+// Mediador (o.maker): a negociação do Mercado aparece com destaque e, se acabou de
+// ser concluída com o app aberto, também gera um aviso na tela.
+function noteView(t) {
+  if (!t[5]?.maker) return t;
+  const what = t[4] === 'failed' ? 'Negociação com falha' : 'Negociação concluída';
+  return ['Mercado · ' + what, t[0].split(' · ')[0] + ' · ' + t[1], t[2], t[3], t[4], t[5]];
+}
+const notesToasted = new Set();
+function notesAlert() {
+  const recent = noteList().filter(t => t[5].maker && t[4] === 'done' && Date.now() - t[5].done < 120000 && !notesToasted.has(noteId(t)));
+  for (const t of recent) notesToasted.add(noteId(t));
+  if (recent.length) toastVisual(recent.length > 1 ? recent.length + ' negociações concluídas no Mercado.' : 'Negociação concluída no Mercado: ' + noteSummary(recent[0]) + '.');
+}
+const noteSummary = t => t[0].split(' · ')[0] + ', ' + t[2].replace(' · ', ' / ');
 function notesRender() {
   const box = $('notesList');
   if (!box) return;
@@ -1044,10 +1058,11 @@ function notesRender() {
   notesSave(fresh.map(noteId));
   notesShown = [...fresh, ...notesShown];
   box.innerHTML = notesShown.length
-    ? rows(notesShown) + '<button class="secondary" id="notesDelete" data-action="notesDelete">Apagar notificações</button>'
+    ? rows(notesShown.map(noteView)) + '<button class="secondary" id="notesDelete" data-action="notesDelete">Apagar notificações</button>'
     : listEmpty('bell', 'Nenhuma notificação', 'Avisos de pagamentos e recebimentos aparecerão aqui.');
 }
 function notesRefresh() {
+  if (visualPage !== 'Notificações') notesAlert();
   if (visualPage === 'Notificações') notesRender();
   headerVisual();
 }
@@ -1234,6 +1249,7 @@ function leaveAccount(automaticLock) {
   method = 'Zypay';
   notesCleared = notesOwner = null;
   notesShown = [];
+  notesToasted.clear();
   statementPage = 0;
   filterPeriod = filterType = filterCurrency = 'all';
   marketTab = 'Compra';

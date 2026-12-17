@@ -486,6 +486,8 @@ async function scenario() {
   await done(a);await done(b);
   await until(()=>a.run("document.querySelector('#zyProcessing .zy-title')?.textContent==='Concluído'"),'recebimento concluído na janela');
   await click(a,'#zyProcessing .zy-close');
+  await until(()=>b.run("!!document.querySelector('#visualToast')?.innerText.includes('Negociação concluída no Mercado')"),'aviso de negociação ao mediador');
+  assert.equal(await b.run("!!document.querySelector('#visualTools .unread-dot')"),true);
   assert.equal(await b.run('parseInt(mock.txs[0].input.slice(74,138),16)'),1);
   assert.equal(await b.run('parseInt(mock.txs[1].input.slice(74,138),16)'),1999999);
   console.log('OK PIX de entrada via Woovi simulada, comissão e gás assumidos pelo mediador');
@@ -651,6 +653,7 @@ async function scenario() {
   await waitFor(b,'.movement');
   await act(b,'navigate|Notificações');
   await waitFor(b,'#notesList .movement');
+  assert.match(await b.run('notesList.innerText'),/Mercado · Negociação concluída/);
   console.log('OK notificações lidas apagadas ao abrir e pelo botão Apagar');
   await b.cmd('Page.reload');
   await waitFor(b,'#pass');
