@@ -132,6 +132,12 @@ try {
   await until(()=>t.run("!document.getElementById('drawer')"),'menu fechado');
   await click(t,'#theme');
   await go(t,'Configurações');
+  await click(t,'#settings-tab-4');
+  await waitFor(t,'#trustPreferred');
+  await click(t,'#trustPreferred');
+  await waitFor(t,'#trustPassword');
+  await submit(t,{trustPassword:next},'dialog form');
+  await waitFor(t,'#trustPreferred:checked:enabled');
   await click(t,'#settings-tab-0');
   await submit(t,{backupLogin:next,backupPassword:backup,backupConfirmation:backup},'[data-submit=backupSave]');
   assert.match(await t.run('backupSaveStatus.textContent'),/gerado/);
@@ -157,8 +163,10 @@ try {
   await go(u,'Configurações');
   await click(u,'#settings-tab-1');
   assert.equal(await u.run('walletAddress.value'),address);
+  await click(u,'#settings-tab-4');
+  await waitFor(u,'#trustPreferred:checked');
   await go(u,'Transferências');
   await until(()=>u.run("pendingOrders.innerText.includes('restaurada')"),'histórico recuperado');
   assert.deepEqual(chrome.errors,[]);
-  console.log('OK espaçamento, criptografia, senha errada e arquivo alterado recusados, importação entre perfis com histórico, carteira, TextBee, 2FA e',legacy?'migração de ID antigo':'ID preservado');
+  console.log('OK espaçamento, criptografia, senha errada e arquivo alterado recusados, importação entre perfis com histórico, bootstrap confiável, carteira, TextBee, 2FA e',legacy?'migração de ID antigo':'ID preservado');
 } finally {await chrome.close();web.close();}
