@@ -243,7 +243,8 @@ function checkSender(string $id, string $nonce, int $time, int $now): void
 
 const PARTITIONS = 32;
 const PAGE_SIZE = 128;
-const PRESENCE_MS = 35000;
+// Nós com 3 canais WebRTC sincronizam a cada ~30 s (P2P.md, modo silencioso).
+const PRESENCE_MS = 75000;
 
 // O valor padrão 0 mantém os nomes e o diretório de instalações existentes.
 // Divisão pelos últimos bits do hash. Os primeiros continuam selecionando
