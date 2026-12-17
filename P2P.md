@@ -101,6 +101,10 @@ Ao abrir um canal, o nó envia o histórico em lotes. O cliente compartilha novi
 
 Até seis participantes ativos, o objetivo é ligar cada par. A partir de sete, a ordenação dos IDs define dois vizinhos de cada lado e, quando possível, um quinto par. A rede procura substitutos entre os demais ativos quando há falha. A meta de três a cinco canais depende de disponibilidade, vagas recíprocas e conectividade ICE. Durante a formação da rede e a recuperação de falhas, o número pode cair temporariamente.
 
+## DHT (fase 2 do plano de escala)
+
+`p2p/dht.js` implementa a tabela Kademlia (IDs de 256 bits, distância XOR, baldes de 20 contatos, no máximo 2 por bootstrap em cada balde, preferência por contatos antigos com reserva) e a busca iterativa por 3 caminhos disjuntos (S/Kademlia). O anúncio do alvo é verificável por si só, então um caminho que o encontre basta. `node tests/dht.mjs` usa esse código numa rede simulada: 100 mil nós (ou 1 milhão com `ZYPAY_DHT_SIZES=1000000`) com busca em até 3 rodadas no p99, 20% de saída sem aviso e um ataque Eclipse com 20% de nós maliciosos e 64 IDs colados na vítima, em que a vítima é encontrada em todas as buscas com caminhos disjuntos e em cerca de 25% com um caminho só. A tabela ainda não está ligada à rede.
+
 ## Testes reproduzíveis
 
 Na raiz do projeto, com Node.js 24, PHP no PATH e Chrome instalado, execute
@@ -115,6 +119,7 @@ node tests/defenses.mjs
 node tests/attacks.mjs
 node tests/stability.mjs
 node tests/quiet.mjs
+node tests/dht.mjs
 node tests/gossip.mjs
 node tests/browser.mjs
 node tests/preferred.mjs
