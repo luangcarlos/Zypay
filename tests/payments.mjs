@@ -479,8 +479,13 @@ async function scenario() {
   await until(()=>b.run("orderStatus.textContent.includes('PIX recebido')"),'PIX integral recebido pelo mediador');
   await act(a,'refreshOrder');
   await until(()=>a.run("orderStatus.textContent.includes('PIX confirmado')"),'PIX confirmado ao recebedor');
-  await sign(b);await settle(b,a,3);
+  // Depois do PIX confirmado, o recebedor vê a janela de processamento enquanto cobra o mediador,
+  // e o mediador envia o USDC sozinho, sem clicar em Transferir.
+  await until(()=>a.run("document.querySelector('#zyProcessing .zy-title')?.textContent==='Recebendo USDC'"),'janela de recebimento');
+  await settle(b,a,3);
   await done(a);await done(b);
+  await until(()=>a.run("document.querySelector('#zyProcessing .zy-title')?.textContent==='Concluído'"),'recebimento concluído na janela');
+  await click(a,'#zyProcessing .zy-close');
   assert.equal(await b.run('parseInt(mock.txs[0].input.slice(74,138),16)'),1);
   assert.equal(await b.run('parseInt(mock.txs[1].input.slice(74,138),16)'),1999999);
   console.log('OK PIX de entrada via Woovi simulada, comissão e gás assumidos pelo mediador');
