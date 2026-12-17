@@ -60,6 +60,13 @@ assert.throws(()=>majority([node(1,evil),node(2,evil),node(3,evil),{...node(4,of
 assert.throws(()=>majority([node(1,official)],{...payer,commission:evil}),/carteira/);
 assert.throws(()=>majority([node(1,official)],{...payer,commission:official.toLowerCase()}),/carteira/);
 assert.equal(majority([node(1,official.toLowerCase()),node(2,evil),node(3,official)],payer).agree,2);
+// Bootstrap recém-publicado numa versão que o aparelho não conhece, com a carteira oficial:
+// confirma a carteira e não derruba a negociação. Outra carteira continua bloqueando.
+const fresh={who:'https://boot',role:'bootstrap',commission:official,release:'e'.repeat(64)};
+assert.equal(majority([fresh],payer).decision,'carteira');
+assert.equal(majority([fresh],payer).external,1);
+assert.throws(()=>majority([{...fresh,commission:evil}],payer),/carteira/);
+assert.throws(()=>majority([fresh,node(1,evil)],payer),/carteira/);
 console.log('OK votos por outra carteira não redirecionam a comissão e a maioria maliciosa bloqueia a negociação');
 
 // Um voto assinado por outra carteira é prova contra o nó que votou.
