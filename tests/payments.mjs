@@ -7,6 +7,7 @@ import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 
 const pass='Mesa de testes com quatro janelas!';
+const pause=ms=>new Promise(r=>setTimeout(r,ms));
 const act=(t,name)=>click(t,'[data-action="'+name+'"]');
 const tlv=(tag,value)=>tag+String(value.length).padStart(2,'0')+value;
 const pix='000201'+tlv('26',tlv('00','br.gov.bcb.pix')+tlv('01','test@example.com'))+
@@ -476,7 +477,8 @@ async function scenario() {
   assert.ok(await persisted(b,"db.state.offers.length===1 && db.state.offers[0].qty===8000000 && !db.state.offers[0].closed"));
   await b.run('mock.rest=true');
   await act(b,'refreshOrder');
-  await until(()=>b.run("orderStatus.textContent.includes('PIX recebido')"),'PIX integral recebido pelo mediador');
+  // O mediador pode entregar o USDC logo em seguida, então confere o crédito persistido.
+  await until(()=>persisted(b,'db.state.orders[0].credit===true'),'PIX integral recebido pelo mediador');
   await act(a,'refreshOrder');
   await until(()=>a.run("orderStatus.textContent.includes('PIX confirmado')"),'PIX confirmado ao recebedor');
   // Depois do PIX confirmado, o recebedor vê a janela de processamento enquanto cobra o mediador,
@@ -521,12 +523,17 @@ async function scenario() {
     }
     await until(()=>a.run('mock.txs.length===6'),'assinatura e envio das próximas etapas',34000);
     const chain=await a.run('mock.chain');
+    await b.run('mock.hold=true');
     await b.run(`Object.assign(mock.chain,${JSON.stringify(chain)})`);
     await until(()=>persisted(b,'db.state.orders[0].readyPix'),'PIX para autorizar',32000);
     await maker();
-    await waitFor(b,'#payPassword,[data-action=autoTransfer]');
-    await b.run('mock.hold=true');
-    await sign(b);
+  // A oferta publicada é o consentimento: o PIX é autorizado sem aprovação manual
+  // e só sai depois da finalização na Celo.
+  await until(async()=>{
+    await b.run("document.querySelector('[data-action=refreshOrder]')?.click()");
+    await pause(500);
+    return b.run("!!document.querySelector('[data-action=cancelQueuedPix]') && !document.querySelector('#payPassword,[data-action=autoTransfer]')");
+  },'PIX autorizado sozinho pelo mediador',30000);
     assert.equal(await b.run("mock.woovi.includes('payment')"),false);
     await lock(b);
     await b.run('mock.hold=false');
@@ -553,12 +560,16 @@ async function scenario() {
     console.log('OK encerramento após o teste sem enviar restante, comissão ou PIX');
     return;
   }
+  await b.run('mock.hold=true');
   await settle(a,b,6);
   await maker();
-  await waitFor(b,'#payPassword,[data-action=autoTransfer]');
-  assert.equal(await b.run("mock.woovi.includes('payment')"),false);
-  await b.run('mock.hold=true');
-  await sign(b);
+  // A oferta publicada é o consentimento: o PIX é autorizado sem aprovação manual
+  // e só sai depois da finalização na Celo.
+  await until(async()=>{
+    await b.run("document.querySelector('[data-action=refreshOrder]')?.click()");
+    await pause(500);
+    return b.run("!!document.querySelector('[data-action=cancelQueuedPix]') && !document.querySelector('#payPassword,[data-action=autoTransfer]')");
+  },'PIX autorizado sozinho pelo mediador',30000);
   assert.equal(await b.run("mock.woovi.includes('payment')"),false);
   await b.run('mock.hold=false');
   await act(b,'refreshOrder');
@@ -567,7 +578,7 @@ async function scenario() {
   await done(a);await done(b);
   assert.equal(await b.run("mock.woovi.filter(x=>x==='payment').length"),1);
   assert.equal(await b.run("mock.woovi.filter(x=>x==='payment/approve').length"),1);
-  assert.ok(signed1click>=3,'Zypay, mediador do PIX de entrada e pagador do PIX de saída em um clique');
+  assert.ok(signed1click>=2,'Zypay e pagador do PIX de saída em um clique; mediadores entregam sozinhos');
   console.log('OK PIX de saída somente após confirmação USDC, autorização, consulta à instituição e recibo bilateral');
   if (assisted) {
     for (const t of [a,b]) {
