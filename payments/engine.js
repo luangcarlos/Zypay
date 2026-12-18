@@ -13,7 +13,7 @@ import { collect, certify, checkCertificate } from './vote.js';
 import { present, verifyInstallation } from './installation.js';
 import { liquid, owed, pendingCost, shortage, counterpart } from './liquidity.js';
 import { Testnet } from './testnet.js';
-import { escrowActive } from './escrow.js';
+import { escrowActive, pixTerms } from './escrow.js';
 import { mainnetChain } from './escrow-chain.js';
 import { EscrowDesk, isEscrowAction, escrowStatus } from './escrow-desk.js';
 import { address, check, candidates, convert, digest, fee, valid, uuid, pixCode, parseInvoice, invoiceCode,commissionAddress, capacity, liquidityShortage, fairOffer, peer } from './rules.js';
@@ -482,7 +482,8 @@ export class Engine {
       // Pagar PIX: confere o próprio saldo antes de pedir ao mediador (ele recusaria com
       // "saldo insuficiente no outro aparelho", que confunde quem paga).
       if (kind==='payPix') {
-        const need=convert(cents,offer.price), held=this.reserved?.()||0;
+        // Com escrow, quem paga pelo Zypay cobre também a comissão e o gás do mediador (pixTerms).
+        const need=offer.escrow===1 && this.escrow ? pixTerms('payPix',convert(cents,offer.price)).client : convert(cents,offer.price), held=this.reserved?.()||0;
         const funds=await liquid(this.account.address,need+held).catch(()=>null);
         if (funds && !funds.ok) throw Error(funds.available>=need ? frozen : 'Saldo USDC insuficiente na sua carteira para este pagamento.');
       }
