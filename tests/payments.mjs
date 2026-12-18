@@ -339,6 +339,7 @@ async function directScenario() {
   await until(()=>a.run("document.querySelector('#zyProcessing .zy-title')?.textContent==='Não foi possível concluir'"),'ID inválido recusado');
   assert.match(await a.run("document.querySelector('#zyProcessing .zy-logs textarea').value"),/ID do usuário inválido/);
   assert.doesNotMatch(await a.run("document.querySelector('#zyProcessing .zy-text').textContent"),/ID do usuário inválido/);
+  assert.match(await a.run("document.querySelector('#zyProcessing .zy-text').textContent"),/^Usuário não encontrado/);
   await click(a,'#zyProcessing .zy-close');
   await submit(a,{contactId:target,contactValue:'10,00',contactName:'Loja B'},'[data-submit=contactTransfer]');
   await waitFor(a,'[data-action=autoTransfer]');
@@ -368,6 +369,11 @@ async function directScenario() {
   assert.match(await a.run('contactList.innerText'),/Loja B/);
   await act(a,'contactPick|'+target);
   assert.equal(await a.run('contactId.value'),target);
+  // Um destinatário por vez: o escolhido aparece com "Retirar" e a busca some até retirar.
+  assert.equal(await a.run("contactChosen.hidden || contactId.hidden===false || !contactFind.hidden"),false);
+  assert.match(await a.run('contactChosen.innerText'),/Loja B[\s\S]*Retirar/);
+  await act(a,'contactClear');
+  assert.equal(await a.run("contactChosen.hidden && !contactId.hidden && !contactFind.hidden && contactId.value===''"),true);
   // Extrato: "Saída" no lugar de "Débito máximo", taxas na lista e sem filtro de moeda.
   await act(a,'navigate|Início');
   await until(()=>a.run("/Zypay · Saída/.test(homeMovements.innerText) && /Taxas:/.test(homeMovements.innerText)"),'extrato com taxas');
