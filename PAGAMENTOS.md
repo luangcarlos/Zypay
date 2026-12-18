@@ -69,7 +69,7 @@ A troca entre PIX e Celo não é atômica. O mediador pode ficar offline, não h
 
 ## Teste de liquidez
 
-Não existe escrow nem contrato de custódia. Cada carteira mantém o próprio saldo até assinar cada etapa. A segurança vem de consultar a liquidez antes de cada envio e de arriscar apenas o valor mínimo da rede, 0,000001 USDC, até que todos confirmem que o restante existe.
+O contrato de escrow com caução do mediador está em [contracts/](contracts/README.md), mas ainda não foi publicado na rede principal e o app não o usa. Enquanto isso, não existe custódia: cada carteira mantém o próprio saldo até assinar cada etapa. A segurança vem de consultar a liquidez antes de cada envio e de arriscar apenas o valor mínimo da rede, 0,000001 USDC, até que todos confirmem que o restante existe.
 
 | Momento | Quem confere | O que é conferido |
 | --- | --- | --- |

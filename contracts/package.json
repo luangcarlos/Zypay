@@ -1,0 +1,15 @@
+{
+  "name": "zypay-contracts",
+  "private": true,
+  "type": "module",
+  "description": "Contrato de escrow do Zypay (Solidity) e seus testes. Fora da distribuição do app.",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node build.mjs && node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "ethers": "6.17.0",
+    "ganache": "7.9.2",
+    "solc": "0.8.28"
+  }
+}
