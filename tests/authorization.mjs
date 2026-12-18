@@ -71,12 +71,39 @@ try {
   const t=await chrome.tab(web.url);
   await panel(t);
   await click(t,'#settings-tab-1');
-  await waitFor(t,'#transactionLogin');
-  await t.run("transactionLogin.closest('details').open=true");
-  const change=transactionNew=>submit(t,{transactionLogin:pass,transactionNew,transactionConfirm:transactionNew},'[data-submit=setTransactionPassword]');
-  assert.match(await change(pass),/diferente/);
-  await change(second);
+  await waitFor(t,'#walletEye');
+  // O app não cria mais senha de transações (pedido do Luan, 18/12): sem ela, a seção nem aparece.
+  assert.equal(await t.run("!document.getElementById('transactionNew') && !document.getElementById('removeTransactionOld')"),true);
+  const denied=await t.run(`(async()=>{
+    const m=await import('./auth/accounts.js'),account=await m.login('testelocal',${JSON.stringify(pass)});
+    return m.updateAccount(account,${JSON.stringify(pass)},{transaction:${JSON.stringify(second)}},()=>true).then(()=>'criou',e=>e.message);
+  })()`);
+  assert.match(denied,/não cria mais/);
+  const unprotectedHigh=await t.run(`(async()=>{
+    const m=await import('./auth/accounts.js'),account=await m.login('testelocal',${JSON.stringify(pass)});
+    const test=(cents,typed,second)=>m.authorizeWallet(account,typed,()=>true,second,{kind:'payPix',cents}).then(()=>true,e=>e.message);
+    return [await test(1000,${JSON.stringify(pass)},''),await test(5001,${JSON.stringify(pass)},''),
+      m.hasSession(account),await test(5001,null,''),await test(5001,null,'errada'),await test(5001,null,${JSON.stringify(pass)})];
+  })()`);
+  assert.deepEqual(unprotectedHigh.slice(0,3),[true,true,true]);
+  assert.match(unprotectedHigh[3],/senha da conta/);
+  assert.notEqual(unprotectedHigh[4],true);
+  assert.equal(unprotectedHigh[5],true);
+  // Conta antiga com senha de transações criada numa versão anterior: simulada pelo módulo.
+  await t.run(`(async()=>{
+    window.ZYPAY_TEST_TRANSACTION=true;
+    const m=await import('./auth/accounts.js'),account=await m.login('testelocal',${JSON.stringify(pass)});
+    await m.updateAccount(account,${JSON.stringify(pass)},{transaction:${JSON.stringify(second)}},()=>true);
+    delete window.ZYPAY_TEST_TRANSACTION;
+  })()`);
+  await t.run('location.reload()');
+  await panel(t);
+  await click(t,'#settings-tab-1');
   await waitFor(t,'#transactionOld');
+  await t.run("transactionLogin.closest('details').open=true");
+  const change=(transactionNew,transactionOld)=>submit(t,{transactionLogin:pass,transactionOld,transactionNew,transactionConfirm:transactionNew},'[data-submit=setTransactionPassword]');
+  assert.match(await change(pass,second),/diferente/);
+  assert.match(await change('Outra frase longa de teste aqui!','errada'),/incorreta/);
   const checked=await t.run(`(async()=>{
     const m=await import('./auth/accounts.js'),account=await m.login('testelocal',${JSON.stringify(pass)});
     const test=secret=>m.authorizeWallet(account,${JSON.stringify(pass)},()=>true,secret,{kind:'payPix',cents:5001}).catch(()=>false);
@@ -118,7 +145,7 @@ try {
   const remove=old=>submit(t,{removeTransactionLogin:pass,removeTransactionOld:old},'[data-submit=removeTransactionPassword]');
   assert.match(await remove('errada'),/incorreta/);
   assert.equal(await remove(second),'');
-  await until(()=>t.run("!document.getElementById('removeTransactionOld') && !document.getElementById('transactionOld') && !!document.getElementById('transactionNew')"),'senha de transações removida');
+  await until(()=>t.run("!document.getElementById('removeTransactionOld') && !document.getElementById('transactionOld') && !document.getElementById('transactionNew')"),'senha de transações removida');
   const unprotected=await t.run(`(async()=>{
     const m=await import('./auth/accounts.js'),account=await m.login('testelocal',${JSON.stringify(pass)});
     const test=cents=>m.authorizeWallet(account,${JSON.stringify(pass)},()=>true,'',{kind:'payPix',cents}).then(()=>true,e=>e.message);
@@ -126,6 +153,6 @@ try {
   })()`);
   assert.equal(unprotected[0],false);
   assert.equal(unprotected[1],true);
-  assert.match(unprotected[2],/Cadastre/);
-  console.log('OK remoção da senha de transações: exige a atual, até R$ 50 segue sem ela, acima fica bloqueado');
+  assert.equal(unprotected[2],true);
+  console.log('OK remoção da senha de transações: exige a atual; sem ela, a senha da conta confirma valores altos');
 } finally {await chrome.close();web.close();}
