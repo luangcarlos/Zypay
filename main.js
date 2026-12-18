@@ -1188,7 +1188,14 @@ function walletPanel(panel, copy, status) {
        ${field('transactionNew','Nova senha de transações','8 a 128 caracteres','password')}
        ${field('transactionConfirm','Repita a nova senha','Repita a senha','password')}
        <p class="error" role="alert" id="transactionError"></p>
-       <button class="primary">Salvar senha de transações</button></form></details>`;
+       <button class="primary">Salvar senha de transações</button></form>
+       ${access.account.protected?`<form data-submit="removeTransactionPassword" autocomplete="off" class="remove-transaction">
+       <h4>Remover senha de transações</h4>
+       <p>Sem ela, transferências de até R$ 50 seguem sem pedir senha extra. Valores acima de R$ 50 ficam bloqueados até você cadastrar uma nova senha.</p>
+       ${field('removeTransactionLogin','Senha da conta','Confirme sua senha','password')}
+       ${field('removeTransactionOld','Senha de transações atual','Senha atual','password')}
+       <p class="error" role="alert" id="removeTransactionError"></p>
+       <button class="primary danger">Remover senha de transações</button></form>`:''}</details>`;
   const details = `${body}
     <p class="settings-note">Guarde uma cópia segura da chave privada antes de receber valores. Quem tiver essa chave poderá movimentar seus ativos.</p>${status}`;
   return `<div class="settings-stack">${panel('USDC - Celo', details)}${access.account.address===null?'':panel('Importar de carteira externa',sweepForm())}</div>`;
@@ -1373,6 +1380,7 @@ const forms = {
   confirmWallet,
   sweepWallet,
   setTransactionPassword:()=>access.change('transaction',()=>{settingsSelect('Carteira');toastVisual('Senha de transações salva.');}),
+  removeTransactionPassword:()=>access.change('removeTransaction',()=>{settingsSelect('Carteira');toastVisual('Senha de transações removida.');}),
   ...payments.forms,
   reviewPayment: () => payments.review(method),
   submitReceiveAmount: payments.receive,
