@@ -66,7 +66,7 @@ const result = await page.evaluate(async ({ escrowAt, escrowV2At, tokenAt, keys 
     received: async ref => bankState.received.has(ref),
     refunded: async ref => !!bankState.refunded?.has(ref),
     pay: async (code, cents, ref, commit) => { if (bankState.refuse) throw Error('instituição fora'); await commit(); bankState.paid.set(ref, 'E2E' + ref.slice(0, 8)); return ref; },
-    paid: async ref => bankState.paid.get(ref) });
+    paid: async (ref, cents, code, info) => { if (bankState.awaiting?.has(ref)) { if (info) info.awaiting = 'asaas'; return; } return bankState.paid.get(ref); } });
   const hex = h => Uint8Array.from(h.slice(2).match(/../g).map(x => parseInt(x, 16)));
   let skew = 0;
   const engines = keys.map((k, i) => ({ account: { id: 'acct' + i, address: k.address, protected: false }, me: String(i + 1).repeat(64),
@@ -143,6 +143,19 @@ const result = await page.evaluate(async ({ escrowAt, escrowV2At, tokenAt, keys 
   await c.escrow.fund(t4); await m.escrow.tick();
   await warp(6 * 3600 + 5); m.escrow.trade(t4.id).next = 0; await m.escrow.tick();
   log.push(['pay.claim6h', (await read(t4)).state === S.Released]);
+  // 4b. Evento crítico do Asaas: o PIX fica aguardando aprovação manual; o mediador é avisado
+  // e, depois que ele aprova na instituição, o fluxo segue sozinho.
+  const t4b = await c.escrow.start('payPix', buy, 700, pix(700));
+  bankState.awaiting = new Set([t4b.id]);
+  await c.escrow.fund(t4b); await m.escrow.tick();
+  const mt4b = m.escrow.trade(t4b.id); mt4b.next = 0; await m.escrow.tick();
+  log.push(['pay.manualApproval', (await read(t4b)).state === S.Funded, !!mt4b.authorize, /aprovação manual/.test(mt4b.step), /Asaas/.test(mt4b.step)]);
+  bankState.awaiting.clear();
+  mt4b.next = 0; await m.escrow.tick();
+  log.push(['pay.approvedLater', (await read(t4b)).state === S.Paid, !mt4b.authorize]);
+  log.push(['pay.wooviGrace', !D.manualApproval({ approving: true, approvedAt: 1000 }, { awaiting: 'woovi' }, 1000 + 60000),
+    D.manualApproval({ approving: true, approvedAt: 1000 }, { awaiting: 'woovi' }, 1000 + D.approvalGrace + 1),
+    !D.manualApproval({ paying: 1000 }, { awaiting: 'woovi' }, 1e9), D.manualApproval({}, { awaiting: 'asaas' }, 0)]);
   // 5. Mediador não paga o PIX: em 30 min o cliente recupera o USDC e leva a caução.
   bankState.refuse = true;
   const c5 = await bal(c);
