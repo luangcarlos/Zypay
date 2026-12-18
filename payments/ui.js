@@ -392,6 +392,9 @@ export function paymentUI({access,render,back,toast,ask,movements,refresh,field,
     return list.length ? `<section class="panel"><h3>Em andamento</h3>${secretNote()}${list.map(o=>
       btn('showOrder|'+o.id,kindName(o)+' · '+esc(status(o))+(o.api?' · API':''),'secondary')).join('')}</section>`:'';
   }
+  // Última falha passageira do motor nesta ordem: fica só em "Ver logs" (pedido do Luan: sem motivo na tela).
+  const orderLogs = o => !o.done && !o.failed && o.error ? `<details class="order-logs"><summary>${TEXT.logs}</summary>
+    <textarea readonly rows="4">${esc(o.error)}</textarea></details>` : '';
   // Conta com senha de transações e app reaberto: as etapas assinadas das negociações em
   // andamento esperam a senha. Um aviso com o botão aparece na lista e na tela da ordem.
   function secretNote() {
@@ -795,7 +798,7 @@ export function paymentUI({access,render,back,toast,ask,movements,refresh,field,
     if (open && !client && o.kind==='payPix' && st===State.Disputed) acts.push(['escrowAct|'+Action.Cancel,'Desistir e devolver o USDC ao cliente','link']);
     const stop=engine.escrow?.cancelOption(o);
     if (stop) acts.push(['escrowCancel','Cancelar operação','secondary']);
-    if (open) html+=secretNote();
+    if (open) html+=secretNote()+orderLogs(o);
     if (acts.length && access.account.protected) html+=field('escrowSecond','Senha de transações','Confirme sua senha de transações','password');
     if (automatic(o)) html+=btn('autoTransfer','Transferir');
     for (const [a,t,s] of acts) html+=btn(a,t,s);
@@ -882,6 +885,7 @@ export function paymentUI({access,render,back,toast,ask,movements,refresh,field,
     }
     if (canStop(o)) html+=btn('stopAfterTest','Encerrar após o teste','secondary');
     if (cancelable(o)) html+=btn('cancelOrder','Cancelar operação','secondary');
+    html+=orderLogs(o);
     // Falhas e fraudes são registradas e denunciadas automaticamente pelo motor (sem botão).
     // Sem "Consultar andamento" (pedido do Luan, 18/12): o motor avança a ordem sozinho a cada 10 s e a tela
     // se atualiza; erros passageiros da tentativa não aparecem embaixo (a falha final aparece no estado).
