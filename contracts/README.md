@@ -38,13 +38,13 @@ ZYPAY_DEPLOY_KEY=0x... node deploy.mjs sepolia --send   # testnet Celo Sepolia (
 ZYPAY_DEPLOY_KEY=0x... node deploy.mjs mainnet          # mostra o custo; --send publica pagando gás em USDC
 ```
 
-A Alfajores foi desativada pela Celo; a testnet atual é a Celo Sepolia (chain 11142220). Depois de publicar, preencha `deployments` em `payments/escrow.js` e assine a distribuição. Enquanto `deployments[42220]` for nulo, o app segue o fluxo atual, com o envio de teste de 0,000001 USDC.
+A Alfajores foi desativada pela Celo; a testnet atual é a Celo Sepolia (chain 11142220). Depois de publicar, preencha `deployments` em `payments/escrow.js` e assine a distribuição. Publicado na rede principal em 18/12/2026 pelo botão único do app (já removido), assinado pela carteira Zypay do Luan.
 
 ## Endereços
 
 | Rede | ZypayEscrow | Token |
 | --- | --- | --- |
 | Celo Sepolia (11142220) | `0xf5f0b4b3a89dc6eff430824c9c9c8d8a418e4680` | MockUSDC `0xbad3793b6ae086bf843df9f70cb8de7e21522996` |
-| Celo (42220) | não publicado | USDC nativo |
+| Celo (42220) | `0x4a323aeb706846798f871f722af222a34775ac0a` | USDC nativo (publicado em 18/12/2026, tx `0x2912ec79dc48db717c669f7dd2dfaa37ecdf2114032b25dce96e2fa3e9e0af3e`) |
 
 Transações da Celo Sepolia: `0xa83814c836b2a72070edb40c7a632082ccfb165b17860a2917930d9521c7fbf1` (MockUSDC) e `0x3e409f93ce006a9ccae1eb5e133234bdb4287338ae838e03a3f12057b344f999` (escrow).
