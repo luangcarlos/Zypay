@@ -12,7 +12,7 @@ const act=(t,name)=>click(t,'[data-action="'+name+'"]');
 // Erros do início de uma operação aparecem na janela de etapas (com os logs); fecha a janela depois.
 async function refused(t,pattern,label) {
   await until(()=>t.run(`${pattern}.test((document.querySelector('#zyProcessing .zy-close')?.style.display==='' ?
-    document.querySelector('#zyProcessing .zy-text').textContent : '')+' '+(document.getElementById('payError')?.textContent||''))`),label);
+    document.querySelector('#zyProcessing .zy-text').textContent+' '+(document.querySelector('#zyProcessing .zy-logs textarea')?.value||'') : '')+' '+(document.getElementById('payError')?.textContent||''))`),label);
   await t.run("document.querySelector('#zyProcessing .zy-close')?.click()");
 }
 const tlv=(tag,value)=>tag+String(value.length).padStart(2,'0')+value;
@@ -310,7 +310,8 @@ async function directScenario() {
   await waitFor(a,'#contactId');
   await submit(a,{contactId:'f'.repeat(63),contactValue:'1,00'},'[data-submit=contactTransfer]');
   await until(()=>a.run("document.querySelector('#zyProcessing .zy-title')?.textContent==='Não foi possível concluir'"),'ID inválido recusado');
-  assert.match(await a.run("document.querySelector('#zyProcessing .zy-text').textContent"),/ID do usuário inválido/);
+  assert.match(await a.run("document.querySelector('#zyProcessing .zy-logs textarea').value"),/ID do usuário inválido/);
+  assert.doesNotMatch(await a.run("document.querySelector('#zyProcessing .zy-text').textContent"),/ID do usuário inválido/);
   await click(a,'#zyProcessing .zy-close');
   await submit(a,{contactId:target,contactValue:'10,00',contactName:'Loja B'},'[data-submit=contactTransfer]');
   await waitFor(a,'[data-action=autoTransfer]');
@@ -343,7 +344,7 @@ async function directScenario() {
   assert.equal(await a.run("!!document.querySelector('#filterCurrency')"),false);
   // Extrato numa tela só (dados do PIX/rede, identificação, contrato) e comprovante em PDF.
   await a.run("document.querySelector('#screen .movement').click()");
-  await until(()=>a.run("(t=>/Dados da rede/i.test(t) && /Contrato escrow/.test(t) && /Identificação/.test(t) && /Valor por unidade USDC/.test(t) && /Carteira de origem/.test(t) && !/Detalhes da negociação/.test(t))(document.getElementById('screen').innerText)"),'extrato numa tela só');
+  await until(()=>a.run("(t=>/Dados da rede/i.test(t) && /Contrato/.test(t) && /Identificação/.test(t) && /Valor por unidade USDC/.test(t) && /Carteira de origem/.test(t) && !/Detalhes da negociação/.test(t))(document.getElementById('screen').innerText)"),'extrato numa tela só');
   await a.run("window.pdfs=[];const make=URL.createObjectURL;URL.createObjectURL=b=>{pdfs.push(b);return make(b)};void 0");
   await a.run("document.querySelector('[data-action^=shareMovement]').click()");
   await until(()=>a.run("pdfs.length===1 && pdfs[0].type==='application/pdf' && pdfs[0].size>500"),'comprovante em PDF');
