@@ -66,7 +66,9 @@ const result = await page.evaluate(async ({ escrowAt, escrowV2At, tokenAt, keys 
     received: async ref => bankState.received.has(ref),
     refunded: async ref => !!bankState.refunded?.has(ref),
     pay: async (code, cents, ref, commit) => { if (bankState.refuse) throw Error('instituição fora'); await commit(); bankState.paid.set(ref, 'E2E' + ref.slice(0, 8)); return ref; },
-    paid: async (ref, cents, code, info) => { if (bankState.awaiting?.has(ref)) { if (info) info.awaiting = 'asaas'; return; } return bankState.paid.get(ref); } });
+    approve: async ref => { bankState.approves = (bankState.approves || 0) + 1; if (!bankState.stubborn) bankState.woovi?.delete(ref); },
+    paid: async (ref, cents, code, info) => { if (bankState.awaiting?.has(ref)) { if (info) info.awaiting = 'asaas'; return; }
+      if (bankState.woovi?.has(ref)) { if (info) info.awaiting = 'woovi'; return; } return bankState.paid.get(ref); } });
   const hex = h => Uint8Array.from(h.slice(2).match(/../g).map(x => parseInt(x, 16)));
   let skew = 0;
   const engines = keys.map((k, i) => ({ account: { id: 'acct' + i, address: k.address, protected: false }, me: String(i + 1).repeat(64),
@@ -155,13 +157,36 @@ const result = await page.evaluate(async ({ escrowAt, escrowV2At, tokenAt, keys 
   bankState.awaiting = new Set([t4b.id]);
   await c.escrow.fund(t4b); await m.escrow.tick();
   const mt4b = m.escrow.trade(t4b.id); mt4b.next = 0; await m.escrow.tick();
-  log.push(['pay.manualApproval', (await read(t4b)).state === S.Funded, !!mt4b.authorize, /aprovação manual/.test(mt4b.step), /Asaas/.test(mt4b.step)]);
+  log.push(['pay.manualApproval', (await read(t4b)).state === S.Funded, !!mt4b.authorize, /aprovação manual/.test(mt4b.step), /^Aprove o PIX no Asaas/.test(mt4b.step), mt4b.authorizeKind === 'asaas']);
   bankState.awaiting.clear();
   mt4b.next = 0; await m.escrow.tick();
   log.push(['pay.approvedLater', (await read(t4b)).state === S.Paid, !mt4b.authorize]);
-  log.push(['pay.wooviGrace', !D.manualApproval({ approving: true, approvedAt: 1000 }, { awaiting: 'woovi' }, 1000 + 60000),
-    D.manualApproval({ approving: true, approvedAt: 1000 }, { awaiting: 'woovi' }, 1000 + D.approvalGrace + 1),
-    !D.manualApproval({ paying: 1000 }, { awaiting: 'woovi' }, 1e9), D.manualApproval({}, { awaiting: 'asaas' }, 0)]);
+  log.push(['pay.wooviRules', !D.wooviReapprove({ approving: true, approvedAt: 1000 }, { awaiting: 'woovi' }, 1000 + 30000),
+    D.wooviReapprove({ approving: true, approvedAt: 1000 }, { awaiting: 'woovi' }, 1000 + D.approvalGrace + 1),
+    !D.manualApproval({ approving: true, approvedAt: 1000 }, { awaiting: 'woovi' }, 1e9),
+    D.manualApproval({ approving: true, approvedAt: 1000, reapprovals: D.wooviRetries }, { awaiting: 'woovi' }, 1e9),
+    !D.wooviReapprove({ paying: 1000 }, { awaiting: 'woovi' }, 1e9), D.manualApproval({}, { awaiting: 'asaas' }, 0),
+    D.authorizeTitle('woovi') === 'Aprove o PIX no Woovi', D.authorizeTitle('asaas') === 'Aprove o PIX no Asaas']);
+  // 4c. Woovi segue CREATED depois da aprovação: o app aprova de novo pela API sozinho.
+  const t4c = await c.escrow.start('payPix', buy, 600, pix(600));
+  bankState.woovi = new Set([t4c.id]); bankState.approves = 0;
+  await c.escrow.fund(t4c); await m.escrow.tick();
+  const mt4c = m.escrow.trade(t4c.id);
+  log.push(['pay.wooviWaits', (await read(t4c)).state === S.Funded, !mt4c.authorize, bankState.approves === 0]);
+  skew = D.approvalGrace + 5000; mt4c.next = 0; await m.escrow.tick();
+  log.push(['pay.wooviReapproved', bankState.approves === 1, !mt4c.authorize]);
+  mt4c.next = 0; await m.escrow.tick(); skew = 0;
+  log.push(['pay.wooviPaid', (await read(t4c)).state === S.Paid]);
+  // Woovi continua pedindo depois de 3 tentativas: o mediador é avisado ("Aprove o PIX no Woovi").
+  const t4d = await c.escrow.start('payPix', buy, 600, pix(600));
+  bankState.woovi = new Set([t4d.id]); bankState.stubborn = true; bankState.approves = 0;
+  await c.escrow.fund(t4d); await m.escrow.tick();
+  const mt4d = m.escrow.trade(t4d.id);
+  for (let i = 1; i <= D.wooviRetries + 1; i++) { skew = i * (D.approvalGrace + 5000); mt4d.next = 0; await m.escrow.tick(); }
+  skew = 0;
+  log.push(['pay.wooviNotify', bankState.approves === D.wooviRetries, !!mt4d.authorize, mt4d.authorizeKind === 'woovi', /^Aprove o PIX no Woovi/.test(mt4d.step)]);
+  bankState.stubborn = false; bankState.woovi.clear(); mt4d.next = 0; await m.escrow.tick();
+  log.push(['pay.wooviApprovedLater', (await read(t4d)).state === S.Paid, !mt4d.authorize]);
   // 5. Mediador não paga o PIX: em 30 min o cliente recupera o USDC e leva a caução.
   bankState.refuse = true;
   const c5 = await bal(c);
