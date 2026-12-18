@@ -60,7 +60,7 @@ const result = await page.evaluate(async ({ escrowAt, escrowV2At, tokenAt, keys 
     return b + R.crc(b); };
   const bankState = { received: new Set(), paid: new Map(), refuse: false };
   const fakeBank = async () => ({ id: 'woovi', binding: 'b1',
-    funds: async () => true, balance: async () => 0, decode: async () => undefined,
+    funds: async () => true, balance: async () => 0, decode: async () => { if (bankState.expired) throw Error('Código PIX vencido ou com validade inválida.'); },
     inspect: async () => ({ expires: undefined, name: 'LOJA CONFIRMADA', bank: 'BANCO TESTE' }),
     create: async (cents, ref) => ({ ref, code: pix(cents) }),
     received: async ref => bankState.received.has(ref),
@@ -150,6 +150,15 @@ const result = await page.evaluate(async ({ escrowAt, escrowV2At, tokenAt, keys 
   await warp(1805); await c.escrow.tick();
   log.push(['pay.reclaim', (await read(t5)).state === S.Refunded, await bal(c) - c5 === 200_000]);
   bankState.refuse = false;
+  // Código de maquininha vencido antes do pagamento: o mediador desiste sem multa.
+  const c5b = await bal(c), m5b = await bal(m);
+  const t5b = await c.escrow.start('payPix', buy, 500, pix(500));
+  await c.escrow.fund(t5b);
+  bankState.expired = true;
+  const mt5b = m.escrow.trade(t5b.id); mt5b.next = 0;
+  await m.escrow.tick(); await c.escrow.tick();
+  bankState.expired = false;
+  log.push(['pay.expiredCode', (await read(t5b)).state === S.Refunded, await bal(c) - c5b === 0, m5b - await bal(m) < 100_000, !!mt5b.cancelled]);
   // 6. Cliente não trava o USDC: o mediador recupera a caução depois do prazo.
   const t6 = await c.escrow.start('payPix', buy, 500, pix(500));
   skew = D.fundWindow + 60000; await m.escrow.tick(); skew = 0;
