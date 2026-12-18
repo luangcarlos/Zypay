@@ -53,8 +53,13 @@ async function send(w, chain, data) {
     if (r) {
       if (r.status !== '0x1') throw Error('Transação revertida: ' + hash);
       const at = (r.contractAddress || createAddress(w.address, nonce)).toLowerCase();
-      if ((await rpc('eth_getCode', at, 'latest')).length <= 2) throw Error('Contrato sem código em ' + at);
-      return { hash, at };
+      // O RPC público distribui as chamadas entre servidores; um deles pode ainda não ter o bloco.
+      for (let k = 0; k < 20; k++) {
+        const code = await rpc('eth_getCode', at, 'latest').catch(() => '0x');
+        if (code.length > 2) return { hash, at };
+        await new Promise(r => setTimeout(r, 3000));
+      }
+      throw Error('Contrato sem código em ' + at + ' depois de 1 minuto');
     }
     await new Promise(r => setTimeout(r, 2000));
   }
