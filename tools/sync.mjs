@@ -11,7 +11,7 @@ node('tools/sign-release.mjs');
 node('tools/package.mjs');
 node('../apk/sync-web.mjs');
 for (const test of ['packages','protocol','attacks','stability','quiet','dht','index','mesh','balance','celo-check','commission','commission-chain','hardening','payment-rules','rpc-proof','rpc-retry','sw-update','payment-security','auth','account-features',
-  'authorization','published','ice','groups','federation','gossip','pwa','payments'])
+  'authorization','published','daily-limit','ice','groups','federation','gossip','pwa','payments'])
   node('tests/'+test+'.mjs');
 node('tests/ice.mjs','--lost-candidate');
 node('tests/payments.mjs','--assisted');

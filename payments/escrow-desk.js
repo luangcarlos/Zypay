@@ -60,13 +60,13 @@ export class EscrowDesk {
   }
   knows(ref) { return this.list.some(t => t.id === ref && !t.done && !t.failed); }
   async save() { await this.e.save(); }
-  wallet(fn, second, cents) {
-    return this.authorize(this.e.account, null, fn, second ?? this.e.mediationSecret?.() ?? undefined, { kind: 'payPix', cents });
+  wallet(fn, second, cents, ref) {
+    return this.authorize(this.e.account, null, fn, second ?? this.e.mediationSecret?.() ?? undefined, { kind: 'payPix', cents, ref });
   }
   contract(t) { return t?.contract || this.c.escrow; }
   v2(t) { return !!t?.contract && t.contract === this.c.escrowV2; }
   async tx(t, data, second, to = this.contract(t)) {
-    const hash = await this.c.send(sign => this.wallet(sign, second, t?.cents || 0), this.address, to, data);
+    const hash = await this.c.send(sign => this.wallet(sign, second, t?.cents || 0, t?.trade), this.address, to, data);
     if (t) { (t.txs ||= []).push(hash); await this.save(); }
     await this.c.mined(hash);
     return hash;
@@ -267,7 +267,7 @@ export class EscrowDesk {
     check(t?.role === 'client' && this.v2(t) && t.chain?.state === S.Disputed && !t.done, 'Não há contestação aberta.');
     try { await this.tx(t, E.calls.act(t.trade, E.Action.Cancel), second); }
     catch {
-      const sig = await this.wallet(secret => E.signAction(secret, this.c.chain, this.contract(t), t.trade, E.Action.Cancel), second, t.cents);
+      const sig = await this.wallet(secret => E.signAction(secret, this.c.chain, this.contract(t), t.trade, E.Action.Cancel), second, t.cents, t.trade);
       await this.e.mesh.request(t.peer, t.id, 'esCancel', { id: t.id, sig });
     }
     await this.step(t).catch(() => {});
