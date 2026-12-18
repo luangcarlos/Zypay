@@ -343,7 +343,7 @@ const result = await page.evaluate(async ({ escrowAt, escrowV2At, tokenAt, keys 
     authorizeWallet: (a, p, fn) => fn(hex(keys[0].key)), hasSession: () => true });
   log.push(['reopen.resetsWait', !m.escrow.trade(t23.id).next]);
   await reopened.tick();
-  log.push(['reopen.reclaim', await st(t23) === S.Refunded, await bal(c) - c23 === 1_000_000 + E.minBond(1_000_000)]);
+  log.push(['reopen.reclaim', await st(t23) === S.Refunded, await bal(c) - c23 === E.pixTerms('payPix', 1_000_000).client + E.minBond(E.pixTerms('payPix', 1_000_000).amount)]);
   await go(c, t23);
   log.push(['reopen.clientDone', !!t23.done]);
   // f) Receber PIX antes de alguém pagar o QR: o USDC volta ao mediador.

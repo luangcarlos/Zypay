@@ -447,7 +447,7 @@ export class Engine {
     const ref=referenceNow()?.price;
     if (!ref) reference().catch(()=>{});
     const usable=this.mesh.offers().filter(o=>!blockedWallets.has(String(o.wallet).toLowerCase()) && fairOffer(o,ref) && !weakNode(o.node) &&
-      !(kind==='receivePix' && this.escrow?.deniedOffer(o)))
+      !(kind==='receivePix' && this.escrow?.deniedOffer(o)) && !(this.escrow && o.escrow!==1))
       .map(o=>o.escrow===1 && this.escrow ? {...o,qty:this.escrow.readyQty(o)} : o).filter(o=>o.qty>0);
     return capacity(usable,kind==='payPix'?'Compra':'Venda',this.blocked,
       o=>pixLimit(this.state,o.node,this.stats.get(o.node)));
@@ -485,6 +485,8 @@ export class Engine {
       if (cents>pixLimit(this.state,offer.node,this.stats.get(offer.node))) continue;
       if (weakNode(offer.node)) continue;
       if (kind==='receivePix' && this.escrow?.deniedOffer(offer)) continue;
+      // PIX só com escrow (mediadores atualizados recusam o fluxo antigo).
+      if (this.escrow && offer.escrow!==1) continue;
       // Recebimento PIX: o mediador precisa ter na Celo o USDC e a comissão antes de qualquer PIX.
       if (kind==='receivePix') {
         const gross=convert(cents,offer.price);
@@ -564,6 +566,9 @@ export class Engine {
     const oldOrder = this.order(id);
     check(address(wallet) && wallet.toLowerCase()!==this.account.address.toLowerCase() && uuid(id));
     check(normal || sell || kind==='payPix');
+    // Decisão do Luan (18/12): PIX só pelo escrow, onde a comissão e o gás são de quem usa o Zypay.
+    // O fluxo antigo (sem escrow) fica recusado para que um app antigo ou adulterado não empurre as taxas ao mediador.
+    check(normal || !this.escrow,'Atualize o Zypay: o PIX agora só funciona com o contrato de escrow.');
     await this.checkCommission(r.declaration,id,from);
     let offer,provider,charge,gross,cents=0,price=0,code='',expires=expiry();
     if (normal) {
