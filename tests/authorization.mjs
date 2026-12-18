@@ -112,4 +112,20 @@ try {
   assert.deepEqual(await t.run('('+runJournal.toString()+')()'),{stale:true,reopen:true,write:true,corrupt:true});
   assert.deepEqual(chrome.errors,[]);
   console.log('OK diário rejeita alteração de bytes e substituição por versão anterior');
+  await click(t,'#settings-tab-1');
+  await waitFor(t,'#removeTransactionOld');
+  await t.run("removeTransactionOld.closest('details').open=true");
+  const remove=old=>submit(t,{removeTransactionLogin:pass,removeTransactionOld:old},'[data-submit=removeTransactionPassword]');
+  assert.match(await remove('errada'),/incorreta/);
+  assert.equal(await remove(second),'');
+  await until(()=>t.run("!document.getElementById('removeTransactionOld') && !document.getElementById('transactionOld') && !!document.getElementById('transactionNew')"),'senha de transações removida');
+  const unprotected=await t.run(`(async()=>{
+    const m=await import('./auth/accounts.js'),account=await m.login('testelocal',${JSON.stringify(pass)});
+    const test=cents=>m.authorizeWallet(account,${JSON.stringify(pass)},()=>true,'',{kind:'payPix',cents}).then(()=>true,e=>e.message);
+    return [account.protected,await test(1000),await test(5001)];
+  })()`);
+  assert.equal(unprotected[0],false);
+  assert.equal(unprotected[1],true);
+  assert.match(unprotected[2],/Cadastre/);
+  console.log('OK remoção da senha de transações: exige a atual, até R$ 50 segue sem ela, acima fica bloqueado');
 } finally {await chrome.close();web.close();}
