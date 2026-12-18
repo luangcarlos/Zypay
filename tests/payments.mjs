@@ -9,6 +9,12 @@ import {once} from 'node:events';
 const pass='Mesa de testes com quatro janelas!';
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 const act=(t,name)=>click(t,'[data-action="'+name+'"]');
+// Erros do início de uma operação aparecem na janela de etapas (com os logs); fecha a janela depois.
+async function refused(t,pattern,label) {
+  await until(()=>t.run(`${pattern}.test((document.querySelector('#zyProcessing .zy-close')?.style.display==='' ?
+    document.querySelector('#zyProcessing .zy-text').textContent : '')+' '+(document.getElementById('payError')?.textContent||''))`),label);
+  await t.run("document.querySelector('#zyProcessing .zy-close')?.click()");
+}
 const tlv=(tag,value)=>tag+String(value.length).padStart(2,'0')+value;
 const pix='000201'+tlv('26',tlv('00','br.gov.bcb.pix')+tlv('01','test@example.com'))+
   '520400005303986540510.005802BR5905LOJAS6009SAO PAULO62070503***6304';
@@ -18,6 +24,8 @@ const brcode=pix+crc(pix);
 function fixture(code) {
   // Estes cenários cobrem o fluxo anterior (clientes e mediadores sem escrow).
   window.ZYPAY_LEGACY_ONLY=true;
+  // E simulam a outra ponta na versão anterior, com o envio de teste (probe:1).
+  window.ZYPAY_FORCE_PROBE=true;
   const original=fetch;
   window.NDEFReader=class {
     async write(value,{signal,overwrite}) {
@@ -197,7 +205,7 @@ const sign=async t=>{
   await act(t,'autoTransfer');
   await until(()=>t.run(`(()=>{const box=document.querySelector('#zyProcessing');
     return !!box && (box.querySelector('.zy-close').style.display==='' ||
-      !/Preparando|Conferindo|Tentando|Assinando/.test(box.querySelector('.zy-text').textContent));})()`),'assinatura automática',90000);
+      !/Etapa [12] de/.test(box.querySelector('.zy-step').textContent));})()`),'assinatura automática',90000);
   return '';
 };
 // Perfis e identidades exclusivos do teste. Só o resumo assinado circula no WebRTC.
@@ -207,16 +215,16 @@ async function sendHistory(destination) {
   const {digest}=await import('./payments/rules.js');
   const {signed,validateBlock}=await import('./payments/journal.js');
   const {sendDirect}=await import('./p2p/app.js');
-  const others=await Promise.all([newIdentity(),newIdentity()]);
+  const others=await Promise.all([newIdentity(),newIdentity(),newIdentity()]);
   let previous='0'.repeat(64);
   for (let i=0;i<28;i++) {
-    const id=crypto.randomUUID(),other=others[i%2];
+    const id=crypto.randomUUID(),other=others[i%3];
     const common={type:'receipt',prev:previous,id,hash:await digest(id)};
     const link=await signed(identity,{...common,node:identity.id,other:other.id});
     const block=[link,await signed(other,{...common,node:other.id,other:identity.id})];
     previous=await validateBlock(block);
     const packet={protocol:'zy-pay-1',action:'block',block};
-    if (i<2) {
+    if (i<3) {
       const notice=await signed(other,{type:'report',id,node:other.id,other:identity.id,hash:await digest(link.data)});
       await sendDirect(destination,{protocol:'zy-pay-1',action:'report',report:{link,notice,block}});
     }
@@ -289,6 +297,53 @@ async function apiScenario(){
     console.log('OK API PHP própria e bootstrap externo, cifra, idempotência, saldo, cobrança, autorização e liquidação simulada.');
   } finally {server.close();}
 }
+// As duas pontas nesta versão: transferir para um contato pelo ID, sem envio de teste,
+// com a janela de etapas para quem paga e para quem recebe (em qualquer tela).
+async function directScenario() {
+  for (const t of [a,b]) await t.run('window.ZYPAY_FORCE_PROBE=false');
+  const target=(await b.state()).id;
+  await act(b,'navigate|Início');
+  await act(a,'navigate|Transferências');
+  await act(a,'selectMethod|Zypay');
+  await act(a,'transferOptions');
+  await act(a,'contactPage');
+  await waitFor(a,'#contactId');
+  await submit(a,{contactId:'f'.repeat(63),contactValue:'1,00'},'[data-submit=contactTransfer]');
+  await until(()=>a.run("document.querySelector('#zyProcessing .zy-title')?.textContent==='Não foi possível concluir'"),'ID inválido recusado');
+  assert.match(await a.run("document.querySelector('#zyProcessing .zy-text').textContent"),/ID do usuário inválido/);
+  await click(a,'#zyProcessing .zy-close');
+  await submit(a,{contactId:target,contactValue:'10,00',contactName:'Loja B'},'[data-submit=contactTransfer]');
+  await waitFor(a,'[data-action=autoTransfer]');
+  assert.doesNotMatch(await screen(a),/0,000001|teste/);
+  // Quem recebe vê a janela fora da tela da cobrança.
+  await until(()=>b.run("document.querySelector('#zyProcessing .zy-title')?.textContent==='Recebendo transferência'"),'janela do recebedor');
+  assert.match(await b.run("document.querySelector('#zyProcessing .zy-step').textContent"),/^Etapa \d de 4$/);
+  await sign(a);
+  await settle(a,b,2);
+  await done(a);
+  await until(()=>b.run("document.querySelector('#zyProcessing .zy-title')?.textContent==='Concluído'"),'recebimento concluído',60000);
+  assert.equal(await b.run("document.querySelector('#zyProcessing .zy-logs-title').textContent"),'Ver detalhes');
+  await until(()=>a.run("document.querySelector('#zyProcessing .zy-title')?.textContent==='Concluído'"),'envio concluído',60000);
+  assert.equal(await a.run('mock.txs.length'),2);
+  assert.equal(await a.run('parseInt(mock.txs[0].input.slice(74,138),16)')>1,true);
+  for (const t of [a,b]) await click(t,'#zyProcessing .zy-close');
+  // Contato salvo com o nome, selecionável na próxima transferência.
+  await act(a,'navigate|Transferências');
+  await act(a,'selectMethod|Zypay');
+  await act(a,'transferOptions');
+  await act(a,'contactPage');
+  await waitFor(a,'#contactList');
+  assert.match(await a.run('contactList.innerText'),/Loja B/);
+  await act(a,'contactPick|'+target);
+  assert.equal(await a.run('contactId.value'),target);
+  // Extrato: "Saída" no lugar de "Débito máximo", taxas na lista e sem filtro de moeda.
+  await act(a,'navigate|Início');
+  await until(()=>a.run("/Zypay · Saída/.test(homeMovements.innerText) && /Taxas:/.test(homeMovements.innerText)"),'extrato com taxas');
+  await act(a,'navigate|Extrato');
+  assert.equal(await a.run("!!document.querySelector('#filterCurrency')"),false);
+  assert.deepEqual(chrome.errors,[]);
+  console.log('OK transferir para contato pelo ID, sem envio de teste, janelas de etapas nos dois lados, contato salvo e taxas no extrato');
+}
 async function scenario() {
   [a,b]=await Promise.all([init(),init()]);
   if (assisted) {
@@ -297,6 +352,7 @@ async function scenario() {
     for (const t of [a,b]) await t.run("window.paths=[];ZypayP2P.onMessage(m=>paths.push(m.route));void 0");
   } else await until(async()=> (await a.state()).connected.includes((await b.state()).id),'WebRTC');
   if (process.argv.includes('--api')) return apiScenario();
+  if (process.argv.includes('--direct')) return directScenario();
   await act(b,'navigate|Transferências');
   await act(b,'selectTab|Receber');
   await act(b,'receivePage|Zypay');
@@ -319,7 +375,7 @@ async function scenario() {
   await act(b,'transferOptions');
   await act(b,'codePage');
   await submit(b,{transferCode:code},'[data-submit=reviewPayment]');
-  await until(()=>b.run("payError.textContent.includes('deste nó')"),'bloqueio de cobrança própria');
+  await refused(b,'/deste nó/','bloqueio de cobrança própria');
   await act(b,'navigate|Transferências');
   await waitFor(b,'[data-action^=showOrder]');
   await click(b,'[data-action^=showOrder]');
@@ -330,7 +386,7 @@ async function scenario() {
   await submit(a,{transferCode:'ZYPAY-DEMO-7K29M4'},'[data-submit=reviewPayment]');
   assert.equal(await a.run('!!document.querySelector("#payPassword")'),false);
   await submit(a,{transferCode:code.replace('.2000000.','.1000000.').replace('.1000.5000000','.500.5000000')},'[data-submit=reviewPayment]');
-  await until(()=>a.run("payError.textContent.includes('não confirmou')"),'rejeição de código adulterado');
+  await refused(a,'/não confirmou/','rejeição de código adulterado');
   await a.run(`(async()=>{
     const {Mesh}=await import('./payments/mesh.js');
     const original=Mesh.prototype.request;
@@ -341,7 +397,7 @@ async function scenario() {
     };
   })()`);
   await submit(a,{transferCode:code},'[data-submit=reviewPayment]');
-  await until(()=>a.run("payError.textContent.includes('ACK interrompido')"),'perda de resposta');
+  await refused(a,'/ACK interrompido/','perda de resposta');
   await act(a,'selectTab|Pagar');
   await act(a,'selectMethod|Zypay');
   await act(a,'nfcPage');
@@ -453,7 +509,7 @@ async function scenario() {
   await act(a,'transferOptions');
   await act(a,'codePage');
   await submit(a,{transferCode:code},'[data-submit=reviewPayment]');
-  await until(()=>a.run("payError.textContent.includes('já foi paga')"),'rejeição de cobrança paga');
+  await refused(a,'/já foi paga/','rejeição de cobrança paga');
   assert.equal(await a.run('mock.txs.length'),3);
   await act(a,'navigate|Transferências');
   await act(a,'selectTab|Receber');
@@ -477,7 +533,7 @@ async function scenario() {
     // Sem a etapa de R$ 0,01, o saldo USDC do mediador é conferido antes de existir qualquer PIX.
     await a.run("mock.balance='0x10'");
     await submit(a,{receiveValue:'10'},'[data-submit=submitReceiveAmount]');
-    await until(()=>a.run("/não tem saldo|Nenhum mediador/.test(payError.textContent)"),'mediador sem saldo recusado');
+    await refused(a,'/não tem saldo|Nenhum mediador/','mediador sem saldo recusado');
     assert.equal(await a.run("!!document.getElementById('receiveCode')"),false);
     assert.equal(await b.run("mock.woovi.filter(x=>x==='charge').length"),0);
     assert.deepEqual(chrome.errors,[]);
@@ -536,7 +592,7 @@ async function scenario() {
   assert.equal(await b.run('parseInt(mock.txs[1].input.slice(74,138),16)'),1999999);
   // Extrato pela ótica de cada um: o mediador vendeu USDC (saída), o cliente recebeu.
   for (const t of [a,b]) await act(t,'navigate|Início');
-  await until(()=>b.run("/Venda de USDC no Mercado · Débito máximo/.test(homeMovements.innerText)"),'extrato do mediador');
+  await until(()=>b.run("/Venda de USDC no Mercado · Saída/.test(homeMovements.innerText)"),'extrato do mediador');
   assert.doesNotMatch(await b.run('homeMovements.innerText'),/Recebimento PIX/);
   await until(()=>a.run("/Recebimento PIX · Entrada/.test(homeMovements.innerText)"),'extrato do recebedor');
   console.log('OK PIX de entrada via Woovi simulada, comissão e gás assumidos pelo mediador');
@@ -662,23 +718,15 @@ async function scenario() {
     assert.equal(await b.run('mock.txs.length'),3+i);
   }
   await tryTransfer();
-  await until(()=>b.run("payError.textContent.includes('bloqueado')"),'quarta negociação recusada');
+  await refused(b,'/bloqueado/','quarta negociação recusada');
   assert.equal(await b.run("!!document.querySelector('#payPassword')"),false);
   console.log('OK três reversões consecutivas sem comissão, bloqueio a partir da quarta negociação');
+  // Sem botão de denúncia: falhas e fraudes são registradas automaticamente.
   await act(a,'navigate|Início');
   await click(a,'.movement');
   await click(a,'[data-action^=showOrder]');
-  await a.run("caseConsent.checked=true;caseText.value='Teste controlado <img src=x> sem prejuízo real'");
-  await act(a,'reportFailure');
-  await click(a,'dialog .primary');
-  await until(()=>a.run("!document.querySelector('[data-action=reportFailure]')"),'denúncia registrada uma vez');
-  assert.match(await a.run('orderReputation.innerText'),/1 de 3/);
-  assert.doesNotMatch(await a.run('orderReputation.innerText'),/bloquead/);
-  await until(()=>b.run(`import('/payments/journal.js').then(async m=>{
-    const db=await m.journal(mock.owner);
-    try {return db.state.reports.length===1 && db.state.orders.filter(o=>o.done).length===3;}
-    finally {db.close();}
-  })`),'propagação e persistência da denúncia');
+  assert.equal(await a.run("!!document.querySelector('[data-action=reportFailure],#caseText')"),false);
+  assert.equal(await b.run("!!document.querySelector('[data-action=reportFailure],#caseText')"),false);
   await b.run(`(${sendHistory.toString()})('${(await a.state()).id}')`);
   await until(()=>a.run("orderReputation.innerText.includes('3 de 30 (10%)')"),'taxa de denúncias recebidas por WebRTC');
   assert.match(await a.run('orderReputation.innerText'),/bloqueadas pela taxa/);
@@ -686,12 +734,6 @@ async function scenario() {
   await until(()=>a.run("orderReputation.innerText.includes('3 de 31')"),'recuperação da reputação');
   assert.doesNotMatch(await a.run('orderReputation.innerText'),/bloquead/);
   console.log('OK bloqueio por reputação com 3 de 30 e desbloqueio ao receber mais um recibo pelo WebRTC');
-  const page=await chrome.tab(web.url+'fraudes.html');
-  await until(()=>page.run("document.querySelector('#cases')?.srcdoc.includes('Teste controlado &lt;img src=x&gt;')"),'página pública pela malha');
-  assert.equal(await page.run("!!cases.contentDocument || !cases.hasAttribute('sandbox') || cases.srcdoc.includes('<img')"),false);
-  assert.equal(await page.run("new DOMParser().parseFromString(cases.srcdoc,'text/html').querySelectorAll('article').length"),1);
-  assert.equal(await page.run("indexedDB.databases().then(d=>d.some(x=>/Accounts|Payments|Integrations|Installation/.test(x.name)))"),false);
-  console.log('OK página externa, denúncia autorizada com termos assinados, sem executar HTML');
   await act(a,'navigate|Início');
   await act(a,'navigate|Extrato');
   assert.equal(await a.run("document.querySelectorAll('.movement').length"),3);
