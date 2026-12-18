@@ -183,6 +183,11 @@ async function publish(side) {
     return b.run("!!document.querySelector('dialog .primary')");
   },'confirmação da oferta',60000);
   await click(b,'dialog .primary');
+  // Sem senha de transações, a senha da conta autoriza a mediação automática uma vez.
+  await waitFor(b,'#zySecond:not([disabled])');
+  await until(()=>b.run("getComputedStyle(document.querySelector('.zy-ask')).display!=='none'"),'senha da mediação');
+  assert.equal(await b.run("document.querySelector('.zy-ask label').textContent"),'Senha da conta');
+  await b.run("zySecond.value="+JSON.stringify(pass)+";document.querySelector('.zy-ask').requestSubmit()");
   await waitFor(b,'[data-action^=marketCancel]');
   // A própria oferta aparece só na aba do seu tipo.
   const other=side==='Venda'?'Compra':'Venda';
