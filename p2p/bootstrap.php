@@ -205,6 +205,11 @@ if ($action === 'asaas-status' || $action === 'asaas-pix') {
         if (!is_array($data)) $finish(502);
         $filtered = array_intersect_key($data, array_flip(['id', 'status', 'balance', 'payload', 'value',
             'originalValue', 'finalValue', 'endToEndIdentifier', 'endToEndId', 'expirationDate']));
+        // Recebedor do código (nome e banco) para o pagador conferir antes de travar o USDC.
+        if ($op === 'decode' && is_array($data['receiver'] ?? null)) {
+            $filtered['receiver'] = array_map(static fn($v) => preg_replace('/^(.{0,80}).*$/us', '$1', preg_replace('/[^\P{C}]|[<>]/u', '', $v) ?? ''),
+                array_filter(array_intersect_key($data['receiver'], array_flip(['name', 'tradingName', 'ispbName'])), 'is_string'));
+        }
         if ($op === 'charge' || $op === 'keys') {
             $fields = $op === 'keys' ? ['key', 'status'] : ['id', 'pixQrCodeId', 'billingType', 'status', 'value'];
             $filtered['data'] = array_map(static fn($item) => array_intersect_key($item, array_flip($fields)), $data['data'] ?? []);

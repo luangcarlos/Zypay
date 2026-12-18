@@ -43,6 +43,7 @@ const result = await page.evaluate(async ({ escrowAt, tokenAt, keys }) => {
   const E = await import('/payments/escrow.js');
   const R = await import('/payments/rules.js');
   const D = await import('/payments/escrow-desk.js');
+  const A = await import('/api/service.js');
   const log = [];
   // Os módulos do app carregam (motor e telas) com o escrow da rede principal ligado.
   try { await import('/payments/engine.js'); await import('/payments/ui.js'); log.push(['modules', true]); } catch (err) { log.push(['modules', false, err.message]); }
@@ -57,7 +58,8 @@ const result = await page.evaluate(async ({ escrowAt, tokenAt, keys }) => {
     return b + R.crc(b); };
   const bankState = { received: new Set(), paid: new Map(), refuse: false };
   const fakeBank = async () => ({ id: 'woovi', binding: 'b1',
-    funds: async () => true, decode: async () => undefined,
+    funds: async () => true, balance: async () => 0, decode: async () => undefined,
+    inspect: async () => ({ expires: undefined, name: 'LOJA CONFIRMADA', bank: 'BANCO TESTE' }),
     create: async (cents, ref) => ({ ref, code: pix(cents) }),
     received: async ref => bankState.received.has(ref),
     pay: async (code, cents, ref, commit) => { if (bankState.refuse) throw Error('instituição fora'); await commit(); bankState.paid.set(ref, 'E2E' + ref.slice(0, 8)); return ref; },
@@ -91,15 +93,27 @@ const result = await page.evaluate(async ({ escrowAt, tokenAt, keys }) => {
   const refusedReady = await m.escrow.respond(c.me, 'esReady', { id: crypto.randomUUID(), offer: sell.id });
   m.unlocked = () => true;
   log.push(['ready.refused', refusedReady.ok === false && /senha/.test(refusedReady.reason)]);
+  // USDC congelado por outras ofertas não cobre esta; o cliente não usa o próprio congelado para pagar.
+  m.reserved = () => 10_000_000_000;
+  const frozenReady = await m.escrow.respond(c.me, 'esReady', { id: crypto.randomUUID(), offer: sell.id });
+  delete m.reserved;
+  c.reserved = () => 99_000_000;
+  const frozenPay = await c.escrow.start('payPix', buy, 1000, pix(1000)).then(() => '', err => err.message);
+  delete c.reserved;
+  log.push(['frozen', frozenReady.ok === false && /caução/.test(frozenReady.reason), /congelada/.test(frozenPay)]);
   // 1. Receber PIX: R$ 10 a 5,00/USDC = 2 USDC. Sem envio de teste: o mediador trava tudo antes do QR.
   const m0 = await bal(m), c0 = await bal(c);
   const t1 = await c.escrow.start('receivePix', sell, 1000);
+  const api1 = A.transaction(t1);
+  log.push(['api.receive', api1.status === 'processando' && R.pixCode(api1.codigo).cents === 1000 && api1.etapa === 'integral']);
+  log.push(['receive.receiver', t1.receiver?.name === 'LOJA' && t1.receiver?.bank === 'Woovi']);
   log.push(['receive.locked', R.pixCode(t1.code).cents === 1000, (await read(t1)).state === S.Funded, (await read(t1)).advance === 0]);
   await m.escrow.tick();
   log.push(['receive.waiting', (await read(t1)).state === S.Funded]);
   bankState.received.add(t1.id);
   await m.escrow.tick(); await m.escrow.tick(); await c.escrow.tick();
   log.push(['receive.released', (await read(t1)).state === S.Released, !!t1.done, t1.settled === 'buyer']);
+  log.push(['api.receive.done', A.transaction(t1).status === 'concluida' && A.transaction(t1).concluida === true && !A.transaction(t1).codigo]);
   log.push(['receive.balances', await bal(c) - c0 === 2_000_000, m0 - await bal(m) === 2_010_000]);
   // 2. Cliente sem USDC recebe o adiantamento para o gás.
   const t2 = await z.escrow.start('receivePix', sell, 500);
@@ -110,6 +124,9 @@ const result = await page.evaluate(async ({ escrowAt, tokenAt, keys }) => {
   const m3 = await bal(m), c3 = await bal(c);
   const t3 = await c.escrow.start('payPix', buy, 1000, pix(1000));
   log.push(['pay.bond', (await read(t3)).state === S.Open, c.escrow.canFund(t3)]);
+  const api3 = A.transaction(t3);
+  log.push(['api.pay', api3.status === 'aguardando_autorizacao' && api3.tipo === 'payPix' && api3.recebedor === 'LOJA CONFIRMADA' && !!api3.escrow]);
+  log.push(['pay.receiver', t3.receiver?.name === 'LOJA CONFIRMADA' && t3.receiver?.bank === 'BANCO TESTE']);
   await c.escrow.fund(t3);
   log.push(['pay.funded', (await read(t3)).state === S.Funded]);
   await m.escrow.tick();

@@ -66,13 +66,20 @@ Em **Transferências → Em andamento**, confira a ordem identificada como **API
 | `operacao(chave)` | Localiza uma solicitação pela chave de idempotência após uma interrupção |
 | `extrato(offset)` | Até dez registros a partir da posição informada, começando em zero |
 
-Valores monetários são inteiros. Use centavos para reais e milionésimos para USDC. Datas usam milissegundos desde a época Unix. A referência de preço em reais é informativa e as taxas são liquidadas em USDC. Os métodos aceitam `'pix'` como tipo quando houver uma oferta compatível no Mercado. No recebimento PIX, apresente primeiro o código da etapa `teste` de um centavo e consulte a mesma transação até aparecer `restante`. Apresente o segundo código uma única vez. O mediador também deve autorizar sua parte da troca. A confirmação bilateral na malha não substitui a conciliação bancária do PIX.
+Valores monetários são inteiros. Use centavos para reais e milionésimos para USDC. Datas usam milissegundos desde a época Unix. A referência de preço em reais é informativa e as taxas são liquidadas em USDC. Os métodos `receber` e `pagar` aceitam `'zypay'` ou `'pix'` como tipo e seguem as mesmas regras do aplicativo:
+
+- **Zypay**: confere o saldo USDC livre (o saldo congelado nas suas ofertas do Mercado não sai) e transfere o valor e a comissão, sem envio de teste entre versões atuais.
+- **Receber PIX** (`receber` com `tipo:'pix'`): confere a oferta do Mercado, a instituição e o saldo USDC do mediador, espera o mediador travar o USDC no escrow e só então devolve o `codigo` PIX Copia e Cola com o valor integral (`etapa: 'integral'`). Apresente o código uma única vez. O mediador libera o USDC quando a instituição confirma o PIX.
+- **Pagar PIX** (`pagar` com `tipo:'pix'`): confere a oferta, a instituição e o USDC do mediador e o seu saldo USDC livre; o mediador trava a caução e a ordem fica `aguardando_autorizacao`. Autorize em **Transferências** com **Transferir**, que trava o seu USDC no escrow; o mediador paga o PIX e marca pago. Sem PIX pago em 30 min, o USDC volta com a caução.
+- As negociações com escrow trazem também `escrow` (contrato), `caucao_micro`, `comissao_micro`, `recebedor`, `banco` e `situacao`. O estado `devolvida` indica que o valor voltou a quem travou. Com mediadores de versões antigas, sem escrow, o recebimento PIX ainda pode trazer a etapa `teste` de um centavo seguida de `restante`.
+
+A confirmação na malha e no contrato não substitui a conciliação bancária do PIX.
 
 ### Repetições, estados e falhas
 
 - Gere uma chave única por intenção de compra ou pagamento com 8 a 96 letras, números, traços ou sublinhados. Reutilize a mesma chave e os mesmos parâmetros em caso de falha. A chave é independente da credencial secreta da API.
 - O diário do navegador reserva a chave antes da negociação. Uma chave associada a dados diferentes gera erro 409. Em caso de `iniciada`, `verificar`, `conciliar` ou ausência de resposta, consulte o extrato antes de qualquer novo pedido. Mantenha também um registro no sistema do comerciante. Uma restauração de dados antigos pode deixar de fora operações recentes.
-- Os estados incluem `pendente`, `aguardando_autorizacao`, `autorizada`, `processando`, `expirada`, `falhou` e `concluida`. Confira o campo booleano `concluida`. A existência de um hash isolado não basta.
+- Os estados incluem `pendente`, `aguardando_autorizacao`, `autorizada`, `processando`, `expirada`, `falhou`, `devolvida` e `concluida`. Confira o campo booleano `concluida`. A existência de um hash isolado não basta.
 - As operações do cliente lançam uma exceção. Quando presente, `error.status` pode indicar 400 para parâmetros, 404 para referência desconhecida, 409 para conflito ou ausência de autorização e 422 para recusa operacional. Um HTTP 429 indica limite local do servidor. O cliente aguarda cerca de 105 segundos e a fila retém envelopes por até dois minutos. Mantenha os relógios sincronizados.
 
 ## Segurança

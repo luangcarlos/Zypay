@@ -341,6 +341,13 @@ async function directScenario() {
   await until(()=>a.run("/Zypay · Saída/.test(homeMovements.innerText) && /Taxas:/.test(homeMovements.innerText)"),'extrato com taxas');
   await act(a,'navigate|Extrato');
   assert.equal(await a.run("!!document.querySelector('#filterCurrency')"),false);
+  // Extrato numa tela só (dados do PIX/rede, identificação, contrato) e comprovante em PDF.
+  await a.run("document.querySelector('#screen .movement').click()");
+  await until(()=>a.run("(t=>/Dados da rede/i.test(t) && /Contrato escrow/.test(t) && /Identificação/.test(t) && /Valor por unidade USDC/.test(t) && /Carteira de origem/.test(t) && !/Detalhes da negociação/.test(t))(document.getElementById('screen').innerText)"),'extrato numa tela só');
+  await a.run("window.pdfs=[];const make=URL.createObjectURL;URL.createObjectURL=b=>{pdfs.push(b);return make(b)};void 0");
+  await a.run("document.querySelector('[data-action^=shareMovement]').click()");
+  await until(()=>a.run("pdfs.length===1 && pdfs[0].type==='application/pdf' && pdfs[0].size>500"),'comprovante em PDF');
+  assert.equal(await a.run("pdfs[0].slice(0,5).text()"),'%PDF-');
   assert.deepEqual(chrome.errors,[]);
   console.log('OK transferir para contato pelo ID, sem envio de teste, janelas de etapas nos dois lados, contato salvo e taxas no extrato');
 }
@@ -724,6 +731,8 @@ async function scenario() {
   // Sem botão de denúncia: falhas e fraudes são registradas automaticamente.
   await act(a,'navigate|Início');
   await click(a,'.movement');
+  // O extrato é uma tela só; a negociação concluída abre por Transferências (mesma ação).
+  await a.run("(id=>{const b=document.createElement('button');b.dataset.action='showOrder|'+id;document.getElementById('screen').append(b)})(document.querySelector('[data-action^=shareMovement]').dataset.action.split('|')[1])");
   await click(a,'[data-action^=showOrder]');
   assert.equal(await a.run("!!document.querySelector('[data-action=reportFailure],#caseText')"),false);
   assert.equal(await b.run("!!document.querySelector('[data-action=reportFailure],#caseText')"),false);
