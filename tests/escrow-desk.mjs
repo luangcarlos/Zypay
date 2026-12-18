@@ -67,7 +67,7 @@ const result = await page.evaluate(async ({ escrowAt, tokenAt, keys }) => {
   const engines = keys.map((k, i) => ({ account: { id: 'acct' + i, address: k.address, protected: false }, me: String(i + 1).repeat(64),
     state: { offers: [], orders: [] }, save: async () => {}, changed() {}, unlocked: () => true, mediationSecret: () => undefined, blocked: new Set() }));
   for (const [i, e] of engines.entries()) e.escrow = new D.EscrowDesk(e, chain, { bank: fakeBank, now: () => Date.now() + skew,
-    authorizeWallet: (a, p, fn) => fn(hex(keys[i].key)) });
+    authorizeWallet: (a, p, fn) => fn(hex(keys[i].key)), hasSession: () => true });
   const [m, c, z] = engines;
   m.mesh = { request: async () => true, announce: async () => {} };
   for (const e of [c, z]) e.mesh = { request: (node, ref, action, body) => m.escrow.respond(e.me, action, structuredClone(body)) };
@@ -81,6 +81,16 @@ const result = await page.evaluate(async ({ escrowAt, tokenAt, keys }) => {
   const warp = async secs => { for (const [m2, p2] of [['evm_increaseTime', [secs]], ['evm_mine', []]])
     await fetch(T.net.rpc, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: m2, params: p2 }) }); };
   const sell = offer('Venda'), buy = offer('Compra');
+  // 0. Prontidão: o mediador confirma antes do Continuar; sem assinatura automática, recusa.
+  for (const e of [c, z]) e.mesh = { request: (node, ref, action, body) => m.escrow.respond(e.me, action, structuredClone(body)) };
+  await m.escrow.prepare();
+  await c.escrow.probe([sell, buy]);
+  const qty = c.escrow.readyQty(sell);
+  log.push(['ready', qty > 0 && qty <= sell.qty, c.escrow.readyQty(buy) > 0]);
+  m.unlocked = () => false;
+  const refusedReady = await m.escrow.respond(c.me, 'esReady', { id: crypto.randomUUID(), offer: sell.id });
+  m.unlocked = () => true;
+  log.push(['ready.refused', refusedReady.ok === false && /senha/.test(refusedReady.reason)]);
   // 1. Receber PIX: R$ 10 a 5,00/USDC = 2 USDC. Sem envio de teste: o mediador trava tudo antes do QR.
   const m0 = await bal(m), c0 = await bal(c);
   const t1 = await c.escrow.start('receivePix', sell, 1000);
