@@ -379,13 +379,18 @@ async function directScenario() {
   await until(()=>a.run("/Zypay · Saída/.test(homeMovements.innerText) && /Taxas:/.test(homeMovements.innerText)"),'extrato com taxas');
   await act(a,'navigate|Extrato');
   assert.equal(await a.run("!!document.querySelector('#filterCurrency')"),false);
-  // Extrato numa tela só (dados do PIX/rede, identificação, contrato) e comprovante em PDF.
+  // Extrato numa tela só (dados do PIX/rede, identificação) e comprovante em PDF com o logo.
+  // Sem escrow (Zypay direto) não há cartão Contrato (pedido do Luan, 18/12).
   await a.run("document.querySelector('#screen .movement').click()");
-  await until(()=>a.run("(t=>/Dados da rede/i.test(t) && /Contrato/.test(t) && /Identificação/.test(t) && /Valor por unidade USDC/.test(t) && /Carteira de origem/.test(t) && !/Detalhes da negociação/.test(t))(document.getElementById('screen').innerText)"),'extrato numa tela só');
+  await until(()=>a.run("(t=>/Dados da rede/i.test(t) && !/Caução do mediador/.test(t) && /Identificação/.test(t) && /Valor por unidade USDC/.test(t) && /Carteira de origem/.test(t) && !/Detalhes da negociação/.test(t))(document.getElementById('screen').innerText)"),'extrato numa tela só');
   await a.run("window.pdfs=[];const make=URL.createObjectURL;URL.createObjectURL=b=>{pdfs.push(b);return make(b)};void 0");
   await a.run("document.querySelector('[data-action^=shareMovement]').click()");
   await until(()=>a.run("pdfs.length===1 && pdfs[0].type==='application/pdf' && pdfs[0].size>500"),'comprovante em PDF');
   assert.equal(await a.run("pdfs[0].slice(0,5).text()"),'%PDF-');
+  const pdf=await a.run("pdfs[0].arrayBuffer().then(b=>Array.from(new Uint8Array(b),c=>String.fromCharCode(c)).join(''))");
+  assert.match(pdf,/\/Subtype \/Image/);
+  assert.match(pdf,/Comprovante gerado no aparelho pelo Zypay em \d{2}\/\d{2}\/\d{4}, \d{2}:\d{2}:\d{2}\./);
+  assert.doesNotMatch(pdf,/explorador/);
   assert.deepEqual(chrome.errors,[]);
   console.log('OK transferir para contato pelo ID, sem envio de teste, janela só para quem envia, aviso e notificação para quem recebe, contato salvo e taxas no extrato');
 }
@@ -697,6 +702,24 @@ async function scenario() {
     assert.deepEqual(chrome.errors,[]);
     console.log('OK assinatura por etapa, continuação '+(process.argv.includes('--resume')?'após reinício':'durante bloqueio')+
       ', finalidade, auditoria da comissão e PIX uma vez com tela bloqueada');
+    if (process.argv.includes('--background')) {
+      // Sessão do mediador expirada com a oferta ainda aberta: ela continua valendo e aceita
+      // uma negociação nova em segundo plano (pedido do Luan, 18/12).
+      await signIn(a,'testelocal',pass);
+      await act(a,'navigate|Transferências');
+      await act(a,'selectMethod|PIX');
+      await until(()=>a.run("pixAvailability.textContent.includes('Há ofertas')"),'oferta com o mediador bloqueado');
+      await act(a,'codePage');
+      await submit(a,{transferCode:brcode},'[data-submit=reviewPayment]');
+      // Mesmo código estático do pagamento anterior: confirma "Novo pagamento".
+      await a.run("document.querySelector('[data-submit=pixRequest]').requestSubmit()");
+      await waitFor(a,'dialog .primary');
+      await click(a,'dialog .primary');
+      await until(()=>a.run("!!document.querySelector('#payPassword,[data-action=autoTransfer]') || /Entre novamente/.test(document.body.innerText)"),'resposta do mediador bloqueado',40000);
+      assert.equal(await a.run("!!document.querySelector('#payPassword,[data-action=autoTransfer]')"),true);
+      assert.equal(await b.run("!!document.querySelector('#pass') && !document.querySelector('#dock')"),true);
+      console.log('OK oferta segue valendo e aceita negociação nova com a sessão do mediador expirada');
+    }
     return;
   }
   if (process.argv.includes('--stop')) {

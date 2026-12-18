@@ -33,7 +33,7 @@ As dependências [@noble/secp256k1](https://github.com/paulmillr/noble-secp256k1
 ## Acesso
 
 - Cinco erros seguidos para um nome bloqueiam as tentativas por 30 segundos. A cada nova falha após esse período, a espera dobra até 15 minutos. A cada 20 erros consecutivos no conjunto das contas, há uma pausa geral de um minuto. A tabela `limits` mantém os contadores entre abas e recargas. Contadores inativos por mais de 30 minutos são desconsiderados.
-- Cada aba exige login. A sessão existe em memória e termina ao sair, recarregar, deixar a página, atingir 10 minutos de inatividade ou completar 8 horas. Alterar nome ou senha exige a senha atual. A alteração e a saída explícita encerram outras sessões da mesma conta pelo BroadcastChannel.
+- Cada aba exige login. A sessão existe em memória e termina ao sair, recarregar, deixar a página, atingir 10 minutos de inatividade ou completar 8 horas. Na expiração automática com oferta publicada ou negociação aberta, a carteira fica destravada só em memória para o motor seguir em segundo plano (ver PAGAMENTOS.md). Alterar nome ou senha exige a senha atual. A alteração e a saída explícita encerram outras sessões da mesma conta pelo BroadcastChannel.
 - A rede P2P continua ativa em segundo plano. O nó e as configurações de rede pertencem ao perfil do navegador e são compartilhados pelas contas da instalação. A autenticação não envia nomes, senhas ou hashes ao bootstrap ou aos pares.
 
 ## Backup e restauração
