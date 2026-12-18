@@ -64,6 +64,7 @@ const result = await page.evaluate(async ({ escrowAt, escrowV2At, tokenAt, keys 
     inspect: async () => ({ expires: undefined, name: 'LOJA CONFIRMADA', bank: 'BANCO TESTE' }),
     create: async (cents, ref) => ({ ref, code: pix(cents) }),
     received: async ref => bankState.received.has(ref),
+    refunded: async ref => !!bankState.refunded?.has(ref),
     pay: async (code, cents, ref, commit) => { if (bankState.refuse) throw Error('instituição fora'); await commit(); bankState.paid.set(ref, 'E2E' + ref.slice(0, 8)); return ref; },
     paid: async ref => bankState.paid.get(ref) });
   const hex = h => Uint8Array.from(h.slice(2).match(/../g).map(x => parseInt(x, 16)));
@@ -188,6 +189,12 @@ const result = await page.evaluate(async ({ escrowAt, escrowV2At, tokenAt, keys 
   chain.escrowV2 = T.net.escrowV2 = escrowV2At.toLowerCase();
   try {
   const go = async (e, t) => { const x = e.escrow.trade(t.id); x.next = 0; await e.escrow.tick(); return x; };
+  const identity = async () => { const k = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
+    const spki = new Uint8Array(await crypto.subtle.exportKey('spki', k.publicKey));
+    const id = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', spki)), b => b.toString(16).padStart(2, '0')).join('');
+    return { id, key: btoa(String.fromCharCode(...spki)), privateKey: k.privateKey }; };
+  for (const e of [m, c, z]) { e.identity = await identity(); e.mesh.flood = body => { for (const o of [m, c, z]) if (o !== e) o.escrow.acceptAlert(body.esAlert).catch(() => {}); }; }
+  m.mesh.flood = body => { for (const o of [c, z]) o.escrow.acceptAlert(body.esAlert).catch(() => {}); };
   const c10 = await bal(c);
   const t10 = await c.escrow.start('receivePix', sell, 1000);
   const r10 = await read(t10);
@@ -218,6 +225,64 @@ const result = await page.evaluate(async ({ escrowAt, escrowV2At, tokenAt, keys 
   await warp(1700); await go(c, t13);
   c.mesh.request = live;
   log.push(['v2.offlineMarkPaid', (await read(t13)).state === S.Paid]);
+  // Sugestão 6: Pagar PIX automático com vigia. c deixa a contestação pré-assinada com z.
+  const byMe = { [m.me]: m, [c.me]: c, [z.me]: z };
+  for (const e of [c, z]) e.mesh = { request: (node, ref, action, body) => (byMe[node] || m).escrow.respond(e.me, action, structuredClone(body)) };
+  globalThis.ZypayP2P = { getState: () => ({ connected: [m.me, z.me], peers: {} }) };
+  const mReq = m.mesh.request;
+  const t14 = await c.escrow.start('payPix', buy, 500, pix(500));
+  await c.escrow.fund(t14);
+  await go(m, t14);
+  const w14 = z.state.esWatch.find(w => w.id === t14.id);
+  log.push(['v2.watchArmed', t14.watchers?.[0] === z.me, !!w14, m.escrow.trade(t14.id).watchers?.[0] === z.me]);
+  log.push(['v2.receipt', (await read(t14)).state === S.Paid, D.receiptValid(t14.receipt), w14?.receipt === t14.receipt]);
+  await go(c, t14);
+  log.push(['v2.autoRelease', (await read(t14)).state === S.Released]);
+  // Mediador marca pago sem comprovante e o cliente está fora do ar: o vigia contesta.
+  m.mesh.request = async (node, ref, action, body) => action === 'esPaid' ? true : mReq(node, ref, action, body);
+  const t15 = await c.escrow.start('payPix', buy, 500, pix(500));
+  await c.escrow.fund(t15);
+  await go(m, t15);
+  log.push(['v2.noReceipt', (await read(t15)).state === S.Paid, !t15.receipt]);
+  await z.escrow.watchTick();
+  log.push(['v2.watchWaits', (await read(t15)).state === S.Paid]);
+  await warp(6 * 3600 - D.watchLead + 5);
+  for (const w of z.state.esWatch) w.checked = 0;
+  await z.escrow.watchTick();
+  log.push(['v2.watchDisputed', (await read(t15)).state === S.Disputed]);
+  // O comprovante chega depois: o cliente libera sem multa para o mediador.
+  m.mesh.request = mReq;
+  skew = 301000; await go(m, t15); skew = 0;
+  await go(c, t15);
+  log.push(['v2.releaseAfterDispute', D.receiptValid(t15.receipt), (await read(t15)).state === S.Released]);
+  // Cliente no ar sem comprovante: contesta sozinho perto do prazo.
+  m.mesh.request = async (node, ref, action, body) => action === 'esPaid' ? true : mReq(node, ref, action, body);
+  const t16 = await c.escrow.start('payPix', buy, 500, pix(500));
+  await c.escrow.fund(t16); await go(m, t16);
+  await warp(6 * 3600 - D.clientLead + 5); await go(c, t16);
+  log.push(['v2.clientDisputed', (await read(t16)).state === S.Disputed]);
+  m.mesh.request = mReq;
+  // Sugestões 5 e 7: alertas automáticos conferidos na Celo.
+  await go(c, t11);
+  await new Promise(r => setTimeout(r, 500));
+  const a11 = z.state.esAlerts.find(a => a.record.data.trade === t11.trade);
+  log.push(['v2.deniedAlert', !!t11.alerted, a11?.record.data.kind === 'denied', a11?.wallet === m.account.address.toLowerCase()]);
+  const forged = structuredClone(a11.record); forged.data.trade = t14.trade;
+  log.push(['v2.forgedAlert', await z.escrow.acceptAlert(forged).then(() => false, () => true)]);
+  // Cliente novo: até R$ 300 no Receber PIX com cada mediador.
+  const big = await z.escrow.start('receivePix', sell, 40000).then(() => '', err => err.message);
+  log.push(['v2.newClientLimit', big !== '']);
+  // MED: o PIX entregue volta pela instituição; o mediador com histórico tira o cliente do Receber PIX.
+  bankState.refunded = new Set([t10.id]);
+  const mt10b = m.escrow.trade(t10.id);
+  mt10b.ref = mt10b.ref || t10.id; mt10b.medCheck = 0;
+  await m.escrow.refundTick();
+  await new Promise(r => setTimeout(r, 500));
+  log.push(['v2.medAlert', !!mt10b.medAt, m.state.esAlerts.some(a => a.record.data.kind === 'med' && a.wallet === c.account.address.toLowerCase())]);
+  m.state.audits = Array.from({ length: 10 }, (_, i) => ({ nodes: [m.identity.id, 'p' + i], volume: 1, hash: 'h' + i, checked: Date.now() - i * 8 * 86400000 }));
+  m.escrow.cached = null;
+  const blocked = await c.escrow.start('receivePix', sell, 500).then(() => '', err => err.message);
+  log.push(['v2.medBlocked', blocked !== '', !z.escrow.policy().medNodes.has(z.me)]);
   } catch (err) { log.push(['v2.error', false, String(err.stack).slice(0, 600)]); }
   return log;
 }, { escrowV2At: await escrowV2.getAddress(), escrowAt: await escrow.getAddress(), tokenAt: await usdc.getAddress(), keys: keys.map(k => ({ address: k.address, key: k.privateKey })) });

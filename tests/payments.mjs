@@ -168,6 +168,8 @@ async function persisted(t,property) {
 async function publish(side) {
   await act(b,'navigate|Mercado');
   await waitFor(b,'#marketContent');
+  // Identidade com prova de trabalho provisória não media: espera a prova de 24 bits terminar.
+  await until(async()=>(await b.run('ZypayP2P.getState().strongWork'))===true && (await a.run('ZypayP2P.getState().strongWork'))===true,'prova de trabalho',300000);
   await act(b,'marketSelect|'+side);
   await waitFor(b,'[data-action="marketSelect|'+side+'"][aria-selected=true]');
   // O motor do mediador pode estar ocupado com uma entrega automática: tenta de novo até abrir a confirmação.
@@ -234,11 +236,31 @@ async function sendHistory(destination) {
 }
 async function apiScenario(){
   const server=await php();
-  async function setup(t,host){
-    await t.run('mock.testBootstrap='+JSON.stringify(host));
+  async function setup(t){
+    // A API só funciona em bootstrap marcado como confiável.
+    await click(t,'#settings-tab-3');
+    await until(()=>t.run("apiSummary.textContent.includes('confiável')"),'API sem bootstrap confiável');
+    assert.equal(await t.run('apiSubmit.disabled'),true);
+    await click(t,'#settings-tab-4');
+    // Bootstrap local do teste como padrão: o integrador (Node e PHP) precisa alcançá-lo.
+    const local=web.url+'p2p/bootstrap.php';
+    if (await t.run('ZypayP2P.getState().preferred')!==local) {
+      await t.run(`p2pHost.value=${JSON.stringify(local)};p2pHost.dispatchEvent(new Event('input',{bubbles:true}))`);
+      await click(t,'#p2pConnect');
+      await until(async()=>await t.run('ZypayP2P.getState().preferred')===local,'bootstrap local');
+    }
+    await waitFor(t,'#trustPreferred');
+    if (!await t.run('trustPreferred.checked')) {
+      await click(t,'#trustPreferred');
+      await waitFor(t,'#trustPassword');
+      await submit(t,{trustPassword:pass},'dialog form');
+      await waitFor(t,'#trustPreferred:checked:enabled');
+    }
+    const host=await t.run('ZypayP2P.getState().preferred');
     await click(t,'#settings-tab-3');
     await waitFor(t,'#apiSubmit:enabled');
-    await submit(t,{apiLogin:pass,apiHost:host},'[data-submit=saveApiHost]');
+    assert.equal(await t.run('apiHost.value'),host);
+    await submit(t,{apiLogin:pass},'[data-submit=saveApiHost]');
     const key=await t.run('apiCredential.value');
     assert.ok(/^zy2_[a-f0-9]{64}$/.test(key));
     const pipe=await channel(host,key);
@@ -246,22 +268,24 @@ async function apiScenario(){
     assert.ok(!JSON.stringify(packet).includes('saldo'));
     await assert.rejects(pipe.open('response',packet));
     await assert.rejects(pipe.open('request',{...packet,id:crypto.randomUUID()}));
-    const client=zypay(host,key);
+    // Integrador com dois endereços: o primeiro fora do ar, o segundo assume o mesmo pedido.
+    const client=zypay(t===a?['http://127.0.0.1:9/p2p/bootstrap.php',host]:host,key);
     if (t===b) {
       const phpClient=spawn('php',['-r',String.raw`require 'api/Client.php';
         [$url,$key]=json_decode(stream_get_contents(STDIN),true);
         echo json_encode((new \Zypay\Client($url,$key))->request('saldo'));`],{windowsHide:true});
-      let output='';
+      let output='',errors='';
       phpClient.stdout.on('data',chunk=>{output+=chunk;});
+      phpClient.stderr.on('data',chunk=>{errors+=chunk;});
       phpClient.stdin.end(JSON.stringify([host,key]));
       const [exit]=await once(phpClient,'close');
-      assert.equal(exit,0);
+      assert.equal(exit,0,output+errors);
       assert.equal(JSON.parse(output).centavos,500000);
     }
     return client;
   }
   try {
-    const [merchant,payer]=await Promise.all([setup(b,web.url+'api/index.php'),setup(a,server.url+'p2p/bootstrap.php')]);
+    const [merchant,payer]=await Promise.all([setup(b),setup(a)]);
     const balance=await payer.saldo();
     assert.equal(balance.centavos,500000);
     const invoice=await merchant.receber(1000,'compra-001');

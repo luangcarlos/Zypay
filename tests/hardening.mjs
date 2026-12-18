@@ -44,7 +44,8 @@ for (let i=0;i<=500;i++) {
   assert.equal(pixLimit(state,node,{},1),5000);
   assert.throws(()=>checkLimit(state,node,{},expected+1));
   checkLimit(state,node,{},expected);
-  state.audits.push({nodes:[node,'peer'+(i%50)],volume:10000000,hash:String(i),checked:old});
+  // Cada contraparte conta uma vez por semana: 50 contrapartes ao longo de 10 semanas.
+  state.audits.push({nodes:[node,'peer'+(i%50)],volume:10000000,hash:String(i),checked:old-Math.floor(i/50)*7*86400000});
 }
 assert.equal(pixLimit(state,node,{disputed:1}),500000);
 assert.equal(pixLimit(state,node,{},2),25000);
@@ -54,6 +55,13 @@ assert.equal(pixLimit({audits:state.audits.map(a=>({...a,volume:1}))},node),5000
 assert.equal(pixLimit({audits:state.audits.map(a=>({...a,checked:Date.now()}))},node),5000);
 assert.equal(pixLimit({audits:state.audits.map(a=>({...a,nodes:[node,other]}))},node),5000);
 assert.equal(history({audits:[...state.audits,...state.audits]},node).count,501);
+// Autonegociação: 500 negociações com 50 identidades na mesma semana valem 50, não 500.
+const burst={audits:state.audits.map(a=>({...a,checked:old}))};
+assert.equal(history(burst,node).count,50);
+assert.equal(pixLimit(burst,node),100000,'nível 3 em vez do 5');
+// Contrapartes com prova de trabalho provisória não contam.
+assert.equal(history(state,node,Date.now(),id=>id!=='peer0').count,11);
+console.log('OK reputação: uma vez por semana por contraparte e sem identidades provisórias');
 assert.ok(elevated({kind:'zypay',gross:10000000}));
 assert.ok(!elevated({kind:'payPix',cents:5000}));
 console.log('OK cinco níveis de risco, idade, volume, diversidade, denúncias, votos e valores elevados');
