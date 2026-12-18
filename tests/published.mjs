@@ -1,0 +1,25 @@
+// A atualização no endereço oficial só entra se a versão estiver na main do GitHub.
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {published,listed} from '../pwa/published.js';
+const sha=s=>createHash('sha256').update(s).digest('hex');
+const old='a'.repeat(64);
+const manifest=new TextEncoder().encode(JSON.stringify({version:2,files:{},history:[old]}));
+const current=sha(manifest);
+const answer=(status,body)=>async()=>new Response(body,{status});
+assert.equal(await listed(current,manifest),true);
+assert.equal(await listed(old,manifest),true);
+assert.equal(await listed('b'.repeat(64),manifest),false);
+const host='app.zypay.com.br';
+assert.equal(await published(current,host,answer(200,manifest)),true,'versão atual da main');
+assert.equal(await published(old,host,answer(200,manifest)),true,'servidor atrás da main');
+assert.equal(await published('b'.repeat(64),host,answer(200,manifest)),false,'versão que não está na main');
+assert.equal(await published(current,host,answer(404,'')),false,'GitHub indisponível: fica na versão atual');
+assert.equal(await published(current,host,async()=>{throw TypeError('rede');}),false);
+let calls=0;
+assert.equal(await published(current,host,async(url,init)=>{calls++;
+  if (url.includes('raw.')) throw TypeError('bloqueado');
+  assert.equal(init.headers.Accept,'application/vnd.github.raw');return new Response(manifest);}),true,'segunda fonte');
+assert.equal(calls,2);
+assert.equal(await published('b'.repeat(64),'localhost',answer(404,'')),true,'cópias locais e de terceiros não consultam o GitHub');
+console.log('published ok');

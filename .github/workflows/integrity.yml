@@ -1,0 +1,21 @@
+name: Vigia de integridade do app
+# De hora em hora confere se app.zypay.com.br serve exatamente uma versão publicada na main.
+# Falha = possível adulteração no servidor; o GitHub envia e-mail ao dono do repositório.
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node tools/check-live.mjs https://app.zypay.com.br/
