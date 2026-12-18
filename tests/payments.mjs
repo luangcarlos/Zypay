@@ -602,9 +602,9 @@ async function scenario() {
   assert.equal(await b.run('parseInt(mock.txs[1].input.slice(74,138),16)'),1999999);
   // Extrato pela ótica de cada um: o mediador vendeu USDC (saída), o cliente recebeu.
   for (const t of [a,b]) await act(t,'navigate|Início');
-  await until(()=>b.run("/Venda de USDC no Mercado · Saída/.test(homeMovements.innerText)"),'extrato do mediador');
+  await until(()=>b.run("/Venda de USDC no Mercado(?! ·)/.test(homeMovements.innerText)"),'extrato do mediador');
   assert.doesNotMatch(await b.run('homeMovements.innerText'),/Recebimento PIX/);
-  await until(()=>a.run("/Recebimento PIX · Entrada/.test(homeMovements.innerText)"),'extrato do recebedor');
+  await until(()=>a.run("/Recebimento PIX(?! ·)/.test(homeMovements.innerText)"),'extrato do recebedor');
   console.log('OK PIX de entrada via Woovi simulada, comissão e gás assumidos pelo mediador');
   await publish('Compra');
   await act(a,'navigate|Transferências');
