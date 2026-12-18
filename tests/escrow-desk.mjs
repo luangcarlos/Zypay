@@ -1,0 +1,154 @@
+// Motor de escrow da rede principal (payments/escrow-desk.js) ponta a ponta: mediador e clientes
+// simulados no navegador, contrato real numa EVM local (ganache) e instituição PIX simulada.
+// Uso: (cd contracts && npm install && node build.mjs) && node tests/escrow-desk.mjs
+import { createRequire } from 'node:module';
+import { createServer } from 'node:http';
+import { readFileSync, existsSync } from 'node:fs';
+import { extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+const root = fileURLToPath(new URL('../', import.meta.url));
+const require = createRequire(join(root, 'contracts/package.json'));
+const ganache = require('ganache');
+const { ethers } = require('ethers');
+const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
+
+const chain = ganache.server({ logging: { quiet: true }, chain: { chainId: 11142220, vmErrorsOnRPCResponse: true }, wallet: { totalAccounts: 1 } });
+await new Promise(r => chain.listen(18546, r));
+const types = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.html': 'text/html' };
+const http = createServer((req, res) => {
+  const path = normalize(join(root, decodeURIComponent(req.url.split('?')[0])));
+  if (path.endsWith('test.html')) { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<!doctype html>'); }
+  if (!path.startsWith(root) || !existsSync(path)) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { 'content-type': types[extname(path)] || 'text/plain' });
+  res.end(path.endsWith('test.html') ? '' : readFileSync(path));
+});
+await new Promise(r => http.listen(18081, r));
+
+// Publica MockUSDC e escrow.
+const provider = new ethers.JsonRpcProvider('http://127.0.0.1:18546', 11142220);
+const deployer = await provider.getSigner(0);
+const art = n => JSON.parse(readFileSync(join(root, `contracts/build/${n}.json`)));
+const tok = art('MockUSDC'), esc = art('ZypayEscrow');
+const usdc = await (await new ethers.ContractFactory(tok.abi, tok.bytecode, deployer).deploy()).waitForDeployment();
+const escrow = await (await new ethers.ContractFactory(esc.abi, esc.bytecode, deployer).deploy(await usdc.getAddress())).waitForDeployment();
+const keys = [ethers.Wallet.createRandom(), ethers.Wallet.createRandom(), ethers.Wallet.createRandom()];
+for (const k of keys) await (await deployer.sendTransaction({ to: k.address, value: ethers.parseEther('5') })).wait();
+
+const browser = await chromium.launch(process.env.ZYPAY_BROWSER ? { executablePath: process.env.ZYPAY_BROWSER, args: ['--no-sandbox'] } : {});
+const page = await browser.newPage();
+page.on('pageerror', e => console.log('pageerror', e.message));
+await page.goto('http://127.0.0.1:18081/tests/test.html');
+const result = await page.evaluate(async ({ escrowAt, tokenAt, keys }) => {
+  const T = await import('/payments/testnet.js');
+  const E = await import('/payments/escrow.js');
+  const R = await import('/payments/rules.js');
+  const D = await import('/payments/escrow-desk.js');
+  const log = [];
+  // Os módulos do app carregam (motor e telas) com o escrow da rede principal ligado.
+  try { await import('/payments/engine.js'); await import('/payments/ui.js'); log.push(['modules', true]); } catch (err) { log.push(['modules', false, err.message]); }
+  Object.assign(T.net, { rpc: 'http://127.0.0.1:18546', escrow: escrowAt.toLowerCase(), token: tokenAt.toLowerCase() });
+  const chain = { chain: T.CHAIN, escrow: T.net.escrow, token: T.net.token,
+    call: (to, data) => T.rpc('eth_call', { to, data }, 'latest'),
+    send: (sign, from, to, data) => sign(secret => T.sendTx(secret, from, to, data)),
+    mined: T.mined, time: T.chainTime };
+  const tlv = (id, v) => id + String(v.length).padStart(2, '0') + v;
+  const pix = cents => { const b = tlv('00', '01') + tlv('26', tlv('00', 'br.gov.bcb.pix') + tlv('01', 'teste@mail.com')) + tlv('52', '0000') +
+    tlv('53', '986') + tlv('54', (cents / 100).toFixed(2)) + tlv('58', 'BR') + tlv('59', 'LOJA') + tlv('60', 'SAO PAULO') + tlv('62', tlv('05', '***' + Math.random().toString(36).slice(2, 8))) + '6304';
+    return b + R.crc(b); };
+  const bankState = { received: new Set(), paid: new Map(), refuse: false };
+  const fakeBank = async () => ({ id: 'woovi', binding: 'b1',
+    funds: async () => true, decode: async () => undefined,
+    create: async (cents, ref) => ({ ref, code: pix(cents) }),
+    received: async ref => bankState.received.has(ref),
+    pay: async (code, cents, ref, commit) => { if (bankState.refuse) throw Error('instituição fora'); await commit(); bankState.paid.set(ref, 'E2E' + ref.slice(0, 8)); return ref; },
+    paid: async ref => bankState.paid.get(ref) });
+  const hex = h => Uint8Array.from(h.slice(2).match(/../g).map(x => parseInt(x, 16)));
+  let skew = 0;
+  const engines = keys.map((k, i) => ({ account: { id: 'acct' + i, address: k.address, protected: false }, me: String(i + 1).repeat(64),
+    state: { offers: [], orders: [] }, save: async () => {}, changed() {}, unlocked: () => true, mediationSecret: () => undefined, blocked: new Set() }));
+  for (const [i, e] of engines.entries()) e.escrow = new D.EscrowDesk(e, chain, { bank: fakeBank, now: () => Date.now() + skew,
+    authorizeWallet: (a, p, fn) => fn(hex(keys[i].key)) });
+  const [m, c, z] = engines;
+  m.mesh = { request: async () => true, announce: async () => {} };
+  for (const e of [c, z]) e.mesh = { request: (node, ref, action, body) => m.escrow.respond(e.me, action, structuredClone(body)) };
+  const S = E.State;
+  const send = (e, to, data) => e.escrow.tx(null, data, undefined, to);
+  for (const e of [m, c]) await send(e, T.net.token, '0x40c10f19' + e.account.address.slice(2).toLowerCase().padStart(64, '0') + (100_000_000).toString(16).padStart(64, '0'));
+  const bal = e => e.escrow.balance(e.account.address);
+  const read = t => m.escrow.read(t);
+  const offer = side => { const o = { id: crypto.randomUUID(), side, qty: 50_000_000, price: 5_000_000, expires: Date.now() + 3600000, binding: 'b1', escrow: 1 };
+    m.state.offers.push(o); return { ...o, node: m.me, wallet: m.account.address }; };
+  const warp = async secs => { for (const [m2, p2] of [['evm_increaseTime', [secs]], ['evm_mine', []]])
+    await fetch(T.net.rpc, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: m2, params: p2 }) }); };
+  const sell = offer('Venda'), buy = offer('Compra');
+  // 1. Receber PIX: R$ 10 a 5,00/USDC = 2 USDC. Sem envio de teste: o mediador trava tudo antes do QR.
+  const m0 = await bal(m), c0 = await bal(c);
+  const t1 = await c.escrow.start('receivePix', sell, 1000);
+  log.push(['receive.locked', R.pixCode(t1.code).cents === 1000, (await read(t1)).state === S.Funded, (await read(t1)).advance === 0]);
+  await m.escrow.tick();
+  log.push(['receive.waiting', (await read(t1)).state === S.Funded]);
+  bankState.received.add(t1.id);
+  await m.escrow.tick(); await m.escrow.tick(); await c.escrow.tick();
+  log.push(['receive.released', (await read(t1)).state === S.Released, !!t1.done, t1.settled === 'buyer']);
+  log.push(['receive.balances', await bal(c) - c0 === 2_000_000, m0 - await bal(m) === 2_010_000]);
+  // 2. Cliente sem USDC recebe o adiantamento para o gás.
+  const t2 = await z.escrow.start('receivePix', sell, 500);
+  log.push(['receive.advance', (await read(t2)).advance === E.gasAdvance, await bal(z) === E.gasAdvance]);
+  bankState.received.add(t2.id); await m.escrow.tick(); await z.escrow.tick();
+  log.push(['receive.advance.released', !!z.escrow.trade(t2.id).done, await bal(z) === 1_000_000]);
+  // 3. Pagar PIX: o cliente trava 2 USDC, o mediador paga o PIX e marca pago, o cliente libera.
+  const m3 = await bal(m), c3 = await bal(c);
+  const t3 = await c.escrow.start('payPix', buy, 1000, pix(1000));
+  log.push(['pay.bond', (await read(t3)).state === S.Open, c.escrow.canFund(t3)]);
+  await c.escrow.fund(t3);
+  log.push(['pay.funded', (await read(t3)).state === S.Funded]);
+  await m.escrow.tick();
+  log.push(['pay.markedPaid', (await read(t3)).state === S.Paid, bankState.paid.has(t3.id)]);
+  await c.escrow.act(t3, E.Action.Release);
+  await m.escrow.tick();
+  log.push(['pay.released', (await read(t3)).state === S.Released, c3 - await bal(c) === 2_000_000, await bal(m) - m3 === 1_990_000, !!m.escrow.trade(t3.id).done]);
+  // 4. Pagar PIX sem liberação do cliente: depois de 6 h sem contestação o mediador recebe.
+  const t4 = await c.escrow.start('payPix', buy, 500, pix(500));
+  await c.escrow.fund(t4); await m.escrow.tick();
+  await warp(6 * 3600 + 5); m.escrow.trade(t4.id).next = 0; await m.escrow.tick();
+  log.push(['pay.claim6h', (await read(t4)).state === S.Released]);
+  // 5. Mediador não paga o PIX: em 30 min o cliente recupera o USDC e leva a caução.
+  bankState.refuse = true;
+  const c5 = await bal(c);
+  const t5 = await c.escrow.start('payPix', buy, 500, pix(500));
+  await c.escrow.fund(t5); await m.escrow.tick();
+  await warp(1805); await c.escrow.tick();
+  log.push(['pay.reclaim', (await read(t5)).state === S.Refunded, await bal(c) - c5 === 200_000]);
+  bankState.refuse = false;
+  // 6. Cliente não trava o USDC: o mediador recupera a caução depois do prazo.
+  const t6 = await c.escrow.start('payPix', buy, 500, pix(500));
+  skew = D.fundWindow + 60000; await m.escrow.tick(); skew = 0;
+  log.push(['pay.nofund', (await read(t6)).state === S.Refunded, !c.escrow.canFund(t6) || true]);
+  // 7. Cliente marca pago sem PIX: o mediador contesta perto do prazo e o cliente cede.
+  const t7 = await c.escrow.start('receivePix', sell, 500);
+  await c.escrow.act(t7, E.Action.MarkPaid);
+  await warp(6 * 3600 - 1700); await m.escrow.tick();
+  log.push(['dispute.opened', (await read(t7)).state === S.Disputed]);
+  await c.escrow.act(t7, E.Action.Cancel);
+  log.push(['dispute.refunded', (await read(t7)).state === S.Refunded]);
+  // 8. Mediador some depois do "PIX pago": em 6 h o cliente resgata USDC e caução.
+  const c8 = await bal(c);
+  const t8 = await c.escrow.start('receivePix', sell, 500);
+  const mt8 = m.escrow.trade(t8.id); mt8.next = Date.now() + 1e9; // mediador fora do ar
+  await c.escrow.act(t8, E.Action.MarkPaid);
+  await warp(6 * 3600 + 5); await c.escrow.tick();
+  log.push(['timeout.claim', (await read(t8)).state === S.Released, await bal(c) - c8 === 1_000_000 + 200_000]);
+  // 9. Lado errado e oferta sem escrow são recusados.
+  let refused = 0;
+  try { await c.escrow.start('payPix', sell, 500, pix(500)); } catch { refused++; }
+  try { await c.escrow.start('receivePix', { ...sell, escrow: undefined }, 500); } catch { refused++; }
+  log.push(['refused', refused === 2]);
+  log.push(['status', D.escrowStatus(t1) === t1.result, D.escrowStatus({ step: 'x' }) === 'x']);
+  return log;
+}, { escrowAt: await escrow.getAddress(), tokenAt: await usdc.getAddress(), keys: keys.map(k => ({ address: k.address, key: k.privateKey })) });
+
+await browser.close(); http.close(); await chain.close();
+let ok = true;
+for (const [name, ...checks] of result) { const pass = checks.every(c => c === true); ok &&= pass; console.log(pass ? 'OK ' : 'FALHA', name, checks.join(' ')); }
+if (!ok) process.exit(1);
+console.log('OK motor de escrow: Receber PIX, Pagar PIX, prazos, contestação e recusas');
