@@ -296,6 +296,63 @@ const result = await page.evaluate(async ({ escrowAt, escrowV2At, tokenAt, keys 
   m.escrow.cached = null;
   const blocked = await c.escrow.start('receivePix', sell, 500).then(() => '', err => err.message);
   log.push(['v2.medBlocked', blocked !== '', !z.escrow.policy().medNodes.has(z.me)]);
+  // Cancelamento pelo botão "Cancelar operação" (sem mudar o contrato).
+  const st = async t => (await read(t)).state;
+  // a) Pagar PIX antes de travar o USDC: encerra sem nada sair e o mediador recupera a caução na hora.
+  const t20 = await c.escrow.start('payPix', buy, 500, pix(500));
+  const mt20 = m.escrow.trade(t20.id);
+  const c20 = await bal(c);
+  log.push(['cancel.option.open', !!c.escrow.cancelOption(t20), !!m.escrow.cancelOption(mt20)]);
+  await c.escrow.cancel(t20);
+  await new Promise(r => setTimeout(r, 300));
+  await go(m, t20);
+  log.push(['cancel.beforeFund', !!t20.failed, mt20.aborting > 0, await st(t20) === S.Refunded, await bal(c) === c20]);
+  // b) Pagar PIX com USDC travado e PIX ainda não enviado: o mediador aceita e devolve tudo sem multa.
+  m.escrow.live = true;
+  const t21 = await c.escrow.start('payPix', buy, 500, pix(500));
+  const c21 = await bal(c);
+  await c.escrow.fund(t21);
+  const mt21 = m.escrow.trade(t21.id);
+  await c.escrow.cancel(t21);
+  m.escrow.live = false;
+  log.push(['cancel.afterFund', await st(t21) === S.Refunded, !!t21.done, t21.settled === 'seller', await bal(c) === c21, !bankState.paid.has(t21.id), !!mt21.aborting]);
+  // c) Mediador já pagando o PIX: o cancelamento do cliente é recusado.
+  const t22 = await c.escrow.start('payPix', buy, 500, pix(500));
+  await c.escrow.fund(t22);
+  m.escrow.trade(t22.id).paying = Date.now();
+  const refusedCancel = await c.escrow.cancel(t22).then(() => '', err => err.message);
+  log.push(['cancel.refusedPaying', /já enviou/.test(refusedCancel), await st(t22) === S.Funded, !m.escrow.cancelOption(m.escrow.trade(t22.id))]);
+  delete m.escrow.trade(t22.id).paying;
+  // d) Botão do mediador com o USDC do cliente travado: devolve ao cliente e recupera a caução.
+  await m.escrow.cancel(m.escrow.trade(t22.id));
+  log.push(['cancel.mediator', await st(t22) === S.Refunded, !bankState.paid.has(t22.id)]);
+  // e) Mediador com o app fechado durante o prazo: ao reabrir, devolve o USDC ao cliente (com a caução).
+  const t23 = await c.escrow.start('payPix', buy, 500, pix(500));
+  await c.escrow.fund(t23);
+  const c23 = await bal(c);
+  m.escrow.trade(t23.id).next = Date.now() + 1e9;
+  await warp(1801);
+  // Reabertura: o motor novo consulta as negociações abertas na hora (sem a espera das falhas).
+  const reopened = new D.EscrowDesk(m, chain, { bank: fakeBank, now: () => Date.now() + skew,
+    authorizeWallet: (a, p, fn) => fn(hex(keys[0].key)), hasSession: () => true });
+  log.push(['reopen.resetsWait', !m.escrow.trade(t23.id).next]);
+  await reopened.tick();
+  log.push(['reopen.reclaim', await st(t23) === S.Refunded, await bal(c) - c23 === 1_000_000 + E.minBond(1_000_000)]);
+  await go(c, t23);
+  log.push(['reopen.clientDone', !!t23.done]);
+  // f) Receber PIX antes de alguém pagar o QR: o USDC volta ao mediador.
+  const t24 = await z.escrow.start('receivePix', sell, 500);
+  const m24 = await bal(m);
+  await z.escrow.cancel(t24);
+  log.push(['cancel.receive', await st(t24) === S.Refunded, !!t24.done, await bal(m) > m24]);
+  // g) Conta com senha de transações sem a senha confirmada: a tela pede a senha.
+  const t25 = await z.escrow.start('receivePix', sell, 500);
+  z.account.protected = true;
+  log.push(['needsSecret', z.escrow.needsSecret() === true]);
+  z.mediationSecret = () => 'x';
+  log.push(['needsSecret.armed', z.escrow.needsSecret() === false]);
+  z.account.protected = false; z.mediationSecret = () => undefined;
+  await z.escrow.cancel(t25);
   } catch (err) { log.push(['v2.error', false, String(err.stack).slice(0, 600)]); }
   return log;
 }, { escrowV2At: await escrowV2.getAddress(), escrowAt: await escrow.getAddress(), tokenAt: await usdc.getAddress(), keys: keys.map(k => ({ address: k.address, key: k.privateKey })) });
