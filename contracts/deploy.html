@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Zypay · Publicar escrow na testnet</title>
+<style>
+  body{font-family:system-ui,sans-serif;max-width:720px;margin:2rem auto;padding:0 1rem;line-height:1.5;color:#111}
+  code,pre{background:#f3f4f6;border-radius:6px;padding:.1rem .3rem;word-break:break-all}
+  pre{padding:.75rem;white-space:pre-wrap}
+  button{font:inherit;padding:.5rem 1rem;border-radius:8px;border:1px solid #888;background:#fff;cursor:pointer;margin:.25rem 0}
+  button:disabled{opacity:.5;cursor:default}
+  .box{border:1px solid #ddd;border-radius:10px;padding:1rem;margin:1rem 0}
+  .warn{color:#8a4b00}
+</style>
+</head>
+<body>
+<h1>Publicar o escrow na testnet Celo Sepolia</h1>
+<p class="warn">Só testnet. Esta página cria uma carteira descartável neste navegador e nunca usa a sua carteira real do Zypay. Nenhum valor real é movimentado.</p>
+
+<div class="box">
+  <h2>1. Carteira descartável</h2>
+  <p>Endereço: <code id="address">…</code></p>
+  <p>Saldo de CELO de teste: <b id="balance">…</b> <button id="refresh">Atualizar saldo</button></p>
+  <p>Pegue CELO de teste para esse endereço em <a href="https://faucet.celo.org/celo-sepolia" target="_blank" rel="noopener">faucet.celo.org/celo-sepolia</a> e clique em Atualizar saldo.</p>
+</div>
+
+<div class="box">
+  <h2>2. Publicar</h2>
+  <p>Publica um USDC de teste (MockUSDC) e o ZypayEscrow apontando para ele.</p>
+  <button id="deploy" disabled>Publicar contratos</button>
+  <pre id="log"></pre>
+</div>
+
+<details><summary>Avançado</summary>
+  <p>RPC: <input id="rpc" size="50" value="https://forno.celo-sepolia.celo-testnet.org"></p>
+  <button id="forget">Apagar a carteira descartável deste navegador</button>
+</details>
+<script type="module" src="deploy-web.js"></script>
+</body>
+</html>

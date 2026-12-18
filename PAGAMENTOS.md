@@ -189,3 +189,11 @@ Os bloqueios por sequência e por porcentagem impedem novas negociações. A con
 - `node tests/payments.mjs` usa dois perfis temporários do Chrome, PHP, IndexedDB e WebRTC. Celo, Woovi e NFC são simulados. O QR gerado é decodificado a partir dos pixels.
 - `node tests/payment-routes.mjs` verifica roteamento, falhas e respostas simuladas do Asaas. Apenas pedidos deliberadamente inválidos chegam ao PHP na validação das operações PIX.
 - As bibliotecas locais de QR são `qrcode-generator` 2.0.4, sob licença MIT, e `jsQR` 1.4.0, sob licença Apache-2.0.
+
+## Importar saldo de carteira externa
+
+Em Configurações → Carteira, o painel "Importar de carteira externa" recebe o endereço e a chave privada de outra carteira USDC na Celo e transfere todo o saldo USDC dela para a carteira Zypay, em uma única transação (`payments/celo.js`: `sweepQuote`, `signSweep`, `sweepReceipt`).
+
+- O gás é pago em USDC pelo adaptador (transação CIP-64, tipo 0x7b), então a carteira externa não precisa de CELO. O valor enviado é o saldo menos a taxa máxima; a sobra da taxa não usada fica como resíduo na carteira externa.
+- A chave é conferida contra o endereço informado, usada só na memória da aba para assinar e apagada logo depois. Não é salva, não entra no backup e não passa pela rede P2P; só a transação assinada vai aos servidores RPC da Celo.
+- Não há comissão Zypay nessa operação: é uma transferência entre carteiras do próprio usuário.
