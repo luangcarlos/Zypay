@@ -49,6 +49,18 @@ const result = await page.evaluate(async ({ escrowAt, escrowV2At, tokenAt, keys 
   const log = [];
   // Os módulos do app carregam (motor e telas) com o escrow da rede principal ligado.
   try { await import('/payments/engine.js'); await import('/payments/ui.js'); log.push(['modules', true]); } catch (err) { log.push(['modules', false, err.message]); }
+  // Fluxo antigo: mediador do Pagar PIX com USDC conferido e PIX confirmado fecha a ordem sozinho
+  // 15 min depois, mesmo sem a assinatura final do outro aparelho (ordem presa de 18/12).
+  try {
+    const { Engine } = await import('/payments/engine.js');
+    const o = { id: 'x', maker: true, kind: 'payPix', readyPix: true, end: 'E2E12345678', peer: 'p', agreement: { data: {} } };
+    const fake = { save: async () => {}, saveReputation: async () => {}, dropSigner() {}, payouts: new Map(), canSettle: () => false, settle: Engine.prototype.settle };
+    await Engine.prototype.advance.call(fake, o);
+    const waited = !o.done && o.endAt > 0;
+    o.endAt = Date.now() - 900001;
+    await Engine.prototype.advance.call(fake, o);
+    log.push(['legacy.closeAfterPix', waited, !!o.done, o.closedLocally === true]);
+  } catch (err) { log.push(['legacy.closeAfterPix', false, err.message]); }
   Object.assign(T.net, { rpc: 'http://127.0.0.1:18546', escrow: escrowAt.toLowerCase(), token: tokenAt.toLowerCase() });
   const chain = { chain: T.CHAIN, escrow: T.net.escrow, token: T.net.token,
     call: (to, data) => T.rpc('eth_call', { to, data }, 'latest'),

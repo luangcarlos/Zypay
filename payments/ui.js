@@ -308,12 +308,29 @@ export function paymentUI({access,render,back,toast,ask,movements,refresh,field,
     }
     return {title:kindName(o),amount:entry?.[2]||'',lines};
   }
+  // Logo do app (versão para fundo claro) em pixels RGB sobre branco, comprimido quando o aparelho permite.
+  async function pdfLogo() {
+    try {
+      const img=document.querySelector('img.lightlogo');
+      if (!img?.naturalWidth) return null;
+      const width=400, height=Math.round(width*img.naturalHeight/img.naturalWidth);
+      const c=document.createElement('canvas'); c.width=width; c.height=height;
+      const g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,width,height); g.drawImage(img,0,0,width,height);
+      const px=g.getImageData(0,0,width,height).data, rgb=new Uint8Array(width*height*3);
+      for (let i=0,j=0;i<px.length;i+=4) { rgb[j++]=px[i]; rgb[j++]=px[i+1]; rgb[j++]=px[i+2]; }
+      if (typeof CompressionStream==='function') {
+        const data=new Uint8Array(await new Response(new Blob([rgb]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+        return {width,height,data,deflate:true};
+      }
+      return {width,height,data:rgb};
+    } catch { return null; }
+  }
   async function shareReceipt(id) {
     const o=engine?.order(id) || engine?.escrow?.trade(id);
     check(o,'Movimentação não encontrada.');
     const r=receipt(o);
-    const blob=receiptPdf({title:'Comprovante · '+r.title,subtitle:r.amount,lines:r.lines,
-      footer:'Comprovante gerado no aparelho pelo Zypay em '+when(Date.now())+'. Confira as transações em um explorador da rede Celo e o PIX no banco.'});
+    const blob=receiptPdf({title:'Comprovante · '+r.title,subtitle:r.amount,lines:r.lines,logo:await pdfLogo(),
+      footer:'Comprovante gerado no aparelho pelo Zypay em '+new Date().toLocaleString('pt-BR')+'.'});
     const name='comprovante-zypay-'+String(o.id).slice(0,8)+'.pdf';
     if (window.ZypayAndroid?.sharePdf) return window.ZypayAndroid.sharePdf(blob,name);
     const file=new File([blob],name,{type:'application/pdf'});
@@ -394,6 +411,9 @@ export function paymentUI({access,render,back,toast,ask,movements,refresh,field,
     return list.length ? `<section class="panel"><h3>Em andamento</h3>${secretNote()}${list.map(o=>
       btn('showOrder|'+o.id,kindName(o)+' · '+esc(status(o))+(o.api?' · API':''),'secondary')).join('')}</section>`:'';
   }
+  // Última falha passageira do motor nesta ordem: fica só em "Ver logs" (pedido do Luan: sem motivo na tela).
+  const orderLogs = o => !o.done && !o.failed && o.error ? `<details class="order-logs"><summary>${TEXT.logs}</summary>
+    <textarea readonly rows="4">${esc(o.error)}</textarea></details>` : '';
   // Conta com senha de transações e app reaberto: as etapas assinadas das negociações em
   // andamento esperam a senha. Um aviso com o botão aparece na lista e na tela da ordem.
   const secretName=()=>access.account?.protected?'senha de transações':'senha da conta';
@@ -799,7 +819,7 @@ export function paymentUI({access,render,back,toast,ask,movements,refresh,field,
     if (open && !client && o.kind==='payPix' && st===State.Disputed) acts.push(['escrowAct|'+Action.Cancel,'Desistir e devolver o USDC ao cliente','link']);
     const stop=engine.escrow?.cancelOption(o);
     if (stop) acts.push(['escrowCancel','Cancelar operação','secondary']);
-    if (open) html+=secretNote();
+    if (open) html+=secretNote()+orderLogs(o);
     if (acts.length && access.account.protected) html+=field('escrowSecond','Senha de transações','Confirme sua senha de transações','password');
     else if (acts.length && o.cents>5000) html+=field('escrowSecond','Senha da conta','Confirme sua senha','password');
     if (automatic(o)) html+=btn('autoTransfer','Transferir');
@@ -887,6 +907,7 @@ export function paymentUI({access,render,back,toast,ask,movements,refresh,field,
     }
     if (canStop(o)) html+=btn('stopAfterTest','Encerrar após o teste','secondary');
     if (cancelable(o)) html+=btn('cancelOrder','Cancelar operação','secondary');
+    html+=orderLogs(o);
     // Falhas e fraudes são registradas e denunciadas automaticamente pelo motor (sem botão).
     // Sem "Consultar andamento" (pedido do Luan, 18/12): o motor avança a ordem sozinho a cada 10 s e a tela
     // se atualiza; erros passageiros da tentativa não aparecem embaixo (a falha final aparece no estado).
