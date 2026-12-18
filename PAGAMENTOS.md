@@ -86,6 +86,13 @@ O ZypayEscrow ([contracts/](contracts/README.md)) está publicado na Celo em `0x
 - Prazo da contestação: 72 h. Sem solução, tudo volta a quem travou: USDC e comissão a quem travou o USDC (mediador no Receber PIX, cliente no Pagar PIX) e a caução ao mediador.
 - Se o mediador não responder perto do prazo do PIX, o app do cliente marca pago sozinho para proteger o USDC.
 
+**Ordens em andamento** (18/12/2026):
+
+- Ao abrir o app, voltar a ele ou voltar a internet, as negociações abertas são consultadas na hora, sem a espera acumulada das falhas anteriores. Depois de cada avanço, e nos primeiros 3 min de um PIX aguardando a instituição, a próxima consulta sai em segundos em vez de 10 s. As confirmações na Celo são consultadas a cada 1 s no começo. Cada lado avisa o outro quando libera o USDC.
+- Conta com senha de transações: a senha não fica gravada, então depois de reabrir o app as etapas assinadas (marcar pago, liberar, resgatar, cancelar) esperam a senha. A lista Em andamento e a tela da ordem mostram "Confirmar senha e continuar".
+- Mediador do Pagar PIX que ficou com o app fechado durante todo o prazo, sem enviar o PIX: ao reabrir, devolve o USDC ao cliente (a caução vai ao cliente, como o contrato manda), sem esperar o cliente abrir o app.
+- "Cancelar operação", sem mudar o contrato: o cliente do Pagar PIX cancela sozinho antes de travar o USDC; depois de travar, o mediador recebe o pedido (`esAbort`) e devolve tudo sem multa se ainda não enviou o PIX (se já enviou, recusa). O mediador do Pagar PIX cancela antes de pagar o PIX, sem multa. O cliente do Receber PIX devolve o USDC ao mediador, depois de confirmar com ele que o PIX não caiu. Mediadores de versões anteriores recusam o pedido e o prazo normal do contrato continua valendo. Ordens do fluxo anterior sem nenhum valor movimentado também podem ser canceladas.
+
 Clientes e mediadores antigos, e as transferências Zypay diretas, seguem o fluxo abaixo, com o envio de teste, porque a versão base exige esse teste nos acordos.
 
 ## Teste de liquidez (fluxo anterior)
