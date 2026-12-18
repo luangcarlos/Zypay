@@ -18,10 +18,22 @@ Esta pasta fica fora da distribuição assinada do app (`tools/sign-release.mjs`
 
 **Contestação.** O valor fica travado até que um dos lados ceda (o seller libera ou o buyer cancela) ou que os dois assinem um acordo (`settle`) dividindo o que está travado. Não existe árbitro nem prazo que libere sozinho, porque o contrato não consegue ver o PIX. Quem contesta sem razão não ganha nada, e o mediador que retém um PIX perde a caução e continua sem o USDC. As denúncias automáticas e a reputação continuam valendo.
 
+## ZypayEscrowV2 (segurança, 18/12/2026)
+
+`ZypayEscrowV2.sol` mantém as regras acima e fecha as falhas da auditoria de 18/12:
+
+- **Contestação com prazo.** Cada negociação grava `disputeWindow` (de 1 h a 7 dias; o app usa 72 h). Aberta a contestação, `resolveBy = agora + disputeWindow`. Depois do prazo, qualquer pessoa chama `expire` e tudo volta a quem travou: USDC e comissão ao seller, caução ao mediador. Ninguém é penalizado (decisão do Luan). Acaba o travamento indefinido.
+- **Receber PIX sem clique do cliente.** Se o PIX não cair em 30 min, o mediador contesta direto do estado `Funded` (marca `unpaid`). Durante essa contestação ele gera um código PIX novo e libera sozinho quando a instituição confirma, sem perder a caução. O cliente pode desistir (`Cancel`), inclusive por assinatura retransmitida.
+- **Id da negociação amarrado às partes.** `tradeId = keccak256(salt, seller, buyer)` e `open(salt, Terms)`: um terceiro não consegue ocupar o id de outra negociação.
+- `trades(id)` devolve 15 campos (os 12 da v1 mais `disputeWindow`, `resolveBy`, `unpaid`).
+
+A v1 continua valendo para negociações já abertas e para apps sem a v2. O app só usa a v2 quando `deploymentsV2[42220]` estiver preenchido.
+
 ## Limites
 
 - O contrato não comprova que o PIX foi pago. Ele só garante que o USDC existe, que nenhum lado o retira sozinho e que o lado que some perde.
-- Uma contestação sem acordo deixa o valor travado indefinidamente.
+- v1: uma contestação sem acordo deixa o valor travado indefinidamente (a v2 encerra em `disputeWindow`).
+- v2: um mediador modificado pode negar um PIX pago e recuperar tudo no fim do prazo; a defesa é a reputação e a denúncia automática.
 - Não foi auditado. Antes da rede principal, recomenda-se auditoria externa.
 
 ## Testes e publicação
