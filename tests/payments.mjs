@@ -160,8 +160,13 @@ async function publish(side) {
   await waitFor(b,'#marketContent');
   await act(b,'marketSelect|'+side);
   await waitFor(b,'[data-action="marketSelect|'+side+'"][aria-selected=true]');
-  await b.run("marketQty.value='10';marketPrice.value='5';marketQty.form.requestSubmit()");
-  await waitFor(b,'dialog .primary');
+  // O motor do mediador pode estar ocupado com uma entrega automática: tenta de novo até abrir a confirmação.
+  await until(async()=>{
+    if (await b.run("!!document.querySelector('dialog .primary')")) return true;
+    await b.run("if(!document.querySelector('form[aria-busy]')){marketQty.value='10';marketPrice.value='5';marketQty.form.requestSubmit()}");
+    await pause(1000);
+    return b.run("!!document.querySelector('dialog .primary')");
+  },'confirmação da oferta',60000);
   await click(b,'dialog .primary');
   await waitFor(b,'[data-action^=marketCancel]');
   // A própria oferta aparece só na aba do seu tipo.
@@ -349,6 +354,8 @@ async function scenario() {
   await waitFor(a,'#payPassword,[data-action=autoTransfer]');
   assert.equal(await a.run('mock.txs.length'),0);
   console.log('OK cobrança própria recusada e retomada depois de perder o ACK e reler o código sem reenviar');
+  // Quem recebe vê a janela de processamento assim que o pagador lê o código.
+  await until(()=>b.run("document.querySelector('#zyProcessing .zy-title')?.textContent==='Recebendo transferência'"),'janela do recebedor Zypay');
   assert.ok((await screen(a)).includes(commissionAddress));
   assert.match(await a.run("document.querySelector('#screen').innerText"),/0 nó\(s\) e 1 bootstrap/);
   if (process.argv.includes('--auto')) {
