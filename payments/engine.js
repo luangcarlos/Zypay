@@ -13,7 +13,7 @@ import { collect, certify, checkCertificate } from './vote.js';
 import { present, verifyInstallation } from './installation.js';
 import { liquid, owed, pendingCost, shortage, counterpart } from './liquidity.js';
 import { Testnet } from './testnet.js';
-import { escrowActive } from './escrow.js';
+import { escrowActive, pixTerms } from './escrow.js';
 import { mainnetChain } from './escrow-chain.js';
 import { EscrowDesk, isEscrowAction, escrowStatus, manualApproval } from './escrow-desk.js';
 import { address, check, candidates, convert, digest, fee, valid, uuid, pixCode, parseInvoice, invoiceCode,commissionAddress, capacity, liquidityShortage, fairOffer, peer } from './rules.js';
@@ -447,7 +447,7 @@ export class Engine {
     const ref=referenceNow()?.price;
     if (!ref) reference().catch(()=>{});
     const usable=this.mesh.offers().filter(o=>!blockedWallets.has(String(o.wallet).toLowerCase()) && fairOffer(o,ref) && !weakNode(o.node) &&
-      !(kind==='receivePix' && this.escrow?.deniedOffer(o)))
+      !(kind==='receivePix' && this.escrow?.deniedOffer(o)) && !(this.escrow && o.escrow!==1))
       .map(o=>o.escrow===1 && this.escrow ? {...o,qty:this.escrow.readyQty(o)} : o).filter(o=>o.qty>0);
     return capacity(usable,kind==='payPix'?'Compra':'Venda',this.blocked,
       o=>pixLimit(this.state,o.node,this.stats.get(o.node)));
@@ -485,6 +485,8 @@ export class Engine {
       if (cents>pixLimit(this.state,offer.node,this.stats.get(offer.node))) continue;
       if (weakNode(offer.node)) continue;
       if (kind==='receivePix' && this.escrow?.deniedOffer(offer)) continue;
+      // PIX só com escrow (mediadores atualizados recusam o fluxo antigo).
+      if (this.escrow && offer.escrow!==1) continue;
       // Recebimento PIX: o mediador precisa ter na Celo o USDC e a comissão antes de qualquer PIX.
       if (kind==='receivePix') {
         const gross=convert(cents,offer.price);
@@ -494,7 +496,8 @@ export class Engine {
       // Pagar PIX: confere o próprio saldo antes de pedir ao mediador (ele recusaria com
       // "saldo insuficiente no outro aparelho", que confunde quem paga).
       if (kind==='payPix') {
-        const need=convert(cents,offer.price), held=this.reserved?.()||0;
+        // Com escrow, quem paga pelo Zypay cobre também a comissão e o gás do mediador (pixTerms).
+        const need=offer.escrow===1 && this.escrow ? pixTerms('payPix',convert(cents,offer.price)).client : convert(cents,offer.price), held=this.reserved?.()||0;
         const funds=await liquid(this.account.address,need+held).catch(()=>null);
         if (funds && !funds.ok) throw Error(funds.available>=need ? frozen : 'Saldo USDC insuficiente na sua carteira para este pagamento.');
       }
@@ -563,6 +566,9 @@ export class Engine {
     const oldOrder = this.order(id);
     check(address(wallet) && wallet.toLowerCase()!==this.account.address.toLowerCase() && uuid(id));
     check(normal || sell || kind==='payPix');
+    // Decisão do Luan (18/12): PIX só pelo escrow, onde a comissão e o gás são de quem usa o Zypay.
+    // O fluxo antigo (sem escrow) fica recusado para que um app antigo ou adulterado não empurre as taxas ao mediador.
+    check(normal || !this.escrow,'Atualize o Zypay: o PIX agora só funciona com o contrato de escrow.');
     await this.checkCommission(r.declaration,id,from);
     let offer,provider,charge,gross,cents=0,price=0,code='',expires=expiry();
     if (normal) {

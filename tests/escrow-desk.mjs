@@ -105,7 +105,8 @@ const result = await page.evaluate(async ({ escrowAt, escrowV2At, tokenAt, keys 
   const frozenPay = await c.escrow.start('payPix', buy, 1000, pix(1000)).then(() => '', err => err.message);
   delete c.reserved;
   log.push(['frozen', frozenReady.ok === false && /caução/.test(frozenReady.reason), /congelada/.test(frozenPay)]);
-  // 1. Receber PIX: R$ 10 a 5,00/USDC = 2 USDC. Sem envio de teste: o mediador trava tudo antes do QR.
+  // Regra das taxas (18/12): comissão de 0,5% e gás do mediador (0,02 USDC) saem de quem usa o Zypay.
+  // 1. Receber PIX: R$ 10 a 5,00/USDC = 2 USDC; o cliente recebe 2 − 0,01 − 0,02 = 1,97. Sem envio de teste: o mediador trava tudo antes do QR.
   const m0 = await bal(m), c0 = await bal(c);
   const t1 = await c.escrow.start('receivePix', sell, 1000);
   const api1 = A.transaction(t1);
@@ -118,12 +119,12 @@ const result = await page.evaluate(async ({ escrowAt, escrowV2At, tokenAt, keys 
   await m.escrow.tick(); await m.escrow.tick(); await c.escrow.tick();
   log.push(['receive.released', (await read(t1)).state === S.Released, !!t1.done, t1.settled === 'buyer']);
   log.push(['api.receive.done', A.transaction(t1).status === 'concluida' && A.transaction(t1).concluida === true && !A.transaction(t1).codigo]);
-  log.push(['receive.balances', await bal(c) - c0 === 2_000_000, m0 - await bal(m) === 2_010_000]);
+  log.push(['receive.balances', await bal(c) - c0 === 1_970_000, m0 - await bal(m) === 1_980_000]);
   // 2. Cliente sem USDC recebe o adiantamento para o gás.
   const t2 = await z.escrow.start('receivePix', sell, 500);
   log.push(['receive.advance', (await read(t2)).advance === E.gasAdvance, await bal(z) === E.gasAdvance]);
   bankState.received.add(t2.id); await m.escrow.tick(); await z.escrow.tick();
-  log.push(['receive.advance.released', !!z.escrow.trade(t2.id).done, await bal(z) === 1_000_000]);
+  log.push(['receive.advance.released', !!z.escrow.trade(t2.id).done, await bal(z) === 975_000]);
   // 3. Pagar PIX: o cliente trava 2 USDC, o mediador paga o PIX e marca pago, o cliente libera.
   const m3 = await bal(m), c3 = await bal(c);
   const t3 = await c.escrow.start('payPix', buy, 1000, pix(1000));
@@ -137,7 +138,12 @@ const result = await page.evaluate(async ({ escrowAt, escrowV2At, tokenAt, keys 
   log.push(['pay.markedPaid', (await read(t3)).state === S.Paid, bankState.paid.has(t3.id)]);
   await c.escrow.act(t3, E.Action.Release);
   await m.escrow.tick();
-  log.push(['pay.released', (await read(t3)).state === S.Released, c3 - await bal(c) === 2_000_000, await bal(m) - m3 === 1_990_000, !!m.escrow.trade(t3.id).done]);
+  log.push(['pay.released', (await read(t3)).state === S.Released, c3 - await bal(c) === 2_030_100, await bal(m) - m3 === 2_020_000, !!m.escrow.trade(t3.id).done]);
+  // App antigo ou adulterado que não aceita pagar as taxas (sem payer: 1): o mediador recusa.
+  const noPayer = await Promise.resolve().then(() => m.escrow.respond(c.me, 'esOpen', { id: crypto.randomUUID(), offer: sell.id, kind: 'receivePix',
+    cents: 1000, price: sell.price, wallet: c.account.address, code: '', v2: 1 })).then(r => JSON.stringify(r), err => err.message);
+  log.push(['fees.noPayer', /Atualize o Zypay/.test(noPayer)]);
+  log.push(['fees.terms', E.pixTerms('receivePix', 2_000_000).client === 1_970_000, E.pixTerms('payPix', 2_000_000).client === 2_030_100]);
   // 4. Pagar PIX sem liberação do cliente: depois de 6 h sem contestação o mediador recebe.
   const t4 = await c.escrow.start('payPix', buy, 500, pix(500));
   await c.escrow.fund(t4); await m.escrow.tick();
@@ -162,7 +168,7 @@ const result = await page.evaluate(async ({ escrowAt, escrowV2At, tokenAt, keys 
   const t5 = await c.escrow.start('payPix', buy, 500, pix(500));
   await c.escrow.fund(t5); await m.escrow.tick();
   await warp(1805); await c.escrow.tick();
-  log.push(['pay.reclaim', (await read(t5)).state === S.Refunded, await bal(c) - c5 === 200_000]);
+  log.push(['pay.reclaim', (await read(t5)).state === S.Refunded, await bal(c) - c5 === 204_000]);
   bankState.refuse = false;
   // Código de maquininha vencido antes do pagamento: o mediador desiste sem multa.
   const c5b = await bal(c), m5b = await bal(m);
@@ -190,7 +196,7 @@ const result = await page.evaluate(async ({ escrowAt, escrowV2At, tokenAt, keys 
   const mt8 = m.escrow.trade(t8.id); mt8.next = Date.now() + 1e9; // mediador fora do ar
   await c.escrow.act(t8, E.Action.MarkPaid);
   await warp(6 * 3600 + 5); await c.escrow.tick();
-  log.push(['timeout.claim', (await read(t8)).state === S.Released, await bal(c) - c8 === 1_000_000 + 200_000]);
+  log.push(['timeout.claim', (await read(t8)).state === S.Released, await bal(c) - c8 === 975_000 + 200_000]);
   // 9. Lado errado e oferta sem escrow são recusados.
   let refused = 0;
   try { await c.escrow.start('payPix', sell, 500, pix(500)); } catch { refused++; }
@@ -220,7 +226,7 @@ const result = await page.evaluate(async ({ escrowAt, escrowV2At, tokenAt, keys 
     /Contestação/.test(t10.step)]);
   bankState.received.add(mt10.retryRefs[0]);
   await go(m, t10); await go(c, t10);
-  log.push(['v2.paidDuringDispute', (await read(t10)).state === S.Released, await bal(c) - c10 === 2_000_000, !!t10.done]);
+  log.push(['v2.paidDuringDispute', (await read(t10)).state === S.Released, await bal(c) - c10 === 1_970_000, !!t10.done]);
   const m11 = await bal(m);
   const t11 = await c.escrow.start('receivePix', sell, 500);
   await warp(1801); await go(m, t11);
@@ -337,7 +343,7 @@ const result = await page.evaluate(async ({ escrowAt, escrowV2At, tokenAt, keys 
     authorizeWallet: (a, p, fn) => fn(hex(keys[0].key)), hasSession: () => true });
   log.push(['reopen.resetsWait', !m.escrow.trade(t23.id).next]);
   await reopened.tick();
-  log.push(['reopen.reclaim', await st(t23) === S.Refunded, await bal(c) - c23 === 1_000_000 + E.minBond(1_000_000)]);
+  log.push(['reopen.reclaim', await st(t23) === S.Refunded, await bal(c) - c23 === E.pixTerms('payPix', 1_000_000).client + E.minBond(E.pixTerms('payPix', 1_000_000).amount)]);
   await go(c, t23);
   log.push(['reopen.clientDone', !!t23.done]);
   // f) Receber PIX antes de alguém pagar o QR: o USDC volta ao mediador.

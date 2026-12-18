@@ -312,14 +312,17 @@ export class EscrowDesk {
     check(offer.side === (kind === 'receivePix' ? 'Venda' : 'Compra'));
     if (kind === 'payPix') check((pixCode(code).cents ?? cents) === cents, 'Valor do PIX divergente.');
     const gross = convert(cents, offer.price);
+    // Taxas de quem usa o Zypay (E.pixTerms): no Receber PIX o valor precisa cobrir comissão e gás.
+    const terms = E.pixTerms(kind, gross);
+    check(kind === 'payPix' || terms.amount > 0, 'Valor abaixo do mínimo: não cobre a comissão e o gás da rede.');
     const before = await this.balance(this.address);
     if (kind === 'payPix') {
       const free = before - (this.e.reserved?.() || 0);
-      check(free >= gross, (this.e.reserved?.() ? 'Saldo USDC livre insuficiente: parte está congelada nas suas ofertas do Mercado.' : 'Saldo USDC insuficiente.'));
+      check(free >= terms.client, (this.e.reserved?.() ? 'Saldo USDC livre insuficiente: parte está congelada nas suas ofertas do Mercado.' : 'Saldo USDC insuficiente.'));
     }
     const id = crypto.randomUUID();
     const r = await this.e.mesh.request(offer.node, offer.id, 'esOpen',
-      { id, offer: offer.id, kind, cents, price: offer.price, wallet: this.address, code: kind === 'payPix' ? code : '', ...(this.c.escrowV2 ? { v2: 1 } : {}) });
+      { id, offer: offer.id, kind, cents, price: offer.price, wallet: this.address, code: kind === 'payPix' ? code : '', payer: 1, ...(this.c.escrowV2 ? { v2: 1 } : {}) });
     const mediator = String(offer.wallet).toLowerCase();
     // Só os contratos conhecidos por este app: a v1 e, quando publicada, a v2.
     const contract = r?.contract ? String(r.contract).toLowerCase() : this.c.escrow;
@@ -333,8 +336,10 @@ export class EscrowDesk {
     // quando o mediador não informa o recebedor confirmado pela instituição.
     const own = pixCode(kind === 'payPix' ? code : r.code).name;
     const receiver = { name: label(r.receiver?.name) || label(own), bank: label(r.receiver?.bank) };
+    // payer: o mediador aplicou a regra nova (taxas de quem usa o Zypay). Mediador de versão anterior
+    // responde sem a marca e paga a comissão como antes (só favorece o cliente).
     const t = { id, escrow: true, role: 'client', kind, contract, peer: offer.node, offer: offer.id, cents, price: offer.price, gross,
-      trade, mediator, client: this.address, receiver, balanceBefore: before, api, created: this.now(), expires: this.now() + lockWait + fundWindow,
+      payer: r.payer === 1 || undefined, trade, mediator, client: this.address, receiver, balanceBefore: before, api, created: this.now(), expires: this.now() + lockWait + fundWindow,
       pending: kind === 'receivePix' ? r.code : true, code: kind === 'payPix' ? code : undefined, sender: kind === 'payPix' || undefined,
       step: kind === 'receivePix' ? 'Aguardando o mediador travar o USDC no escrow…' : 'Aguardando o mediador travar a caução no escrow…' };
     this.list.unshift(t);
@@ -364,13 +369,15 @@ export class EscrowDesk {
     if (t.cancelling && t.kind === 'receivePix') { delete t.pending; await this.save(); return; }
     try {
       if (t.kind === 'receivePix') {
-        E.checkLock(c, { seller: t.mediator, buyer: this.address, amount: t.gross, mediatorSells: true, state: S.Funded });
+        const k = this.terms(t);
+        E.checkLock(c, { seller: t.mediator, buyer: this.address, amount: k.amount, mediatorSells: true, state: S.Funded });
+        check(c.fee === k.fee, 'Comissão do escrow divergente.');
         Object.assign(t, { code: t.pending, expires: c.payBy * 1000,
           step: 'USDC travado no escrow. Mostre o QR a quem vai pagar. O mediador libera o USDC quando o PIX cair.' });
       } else {
-        const f = fee(t.gross);
-        E.checkLock(c, { seller: this.address, buyer: t.mediator, amount: t.gross - f, mediatorSells: false, state: S.Open });
-        check(c.fee === f, 'Comissão do escrow divergente.');
+        const k = this.terms(t);
+        E.checkLock(c, { seller: this.address, buyer: t.mediator, amount: k.amount, mediatorSells: false, state: S.Open });
+        check(c.fee === k.fee, 'Comissão do escrow divergente.');
         Object.assign(t, { expires: this.now() + fundWindow, step: 'Caução do mediador conferida. Clique em Transferir para travar o USDC no escrow.' });
       }
       delete t.pending;
@@ -381,14 +388,18 @@ export class EscrowDesk {
     await this.save();
     this.e.changed();
   }
+  // Valores travados no contrato (regra das taxas em escrow.js, tradeTerms).
+  terms(t) { return E.tradeTerms(t); }
   canFund(t) { return t?.role === 'client' && t.kind === 'payPix' && !t.pending && !t.funded && !t.done && !t.failed && !t.cancelling && this.now() < t.expires - 120000; }
   // Cliente do Pagar PIX: trava o USDC (um clique em Transferir).
   async fund(t, second) {
     check(this.canFund(t), 'Esta negociação não aceita mais o depósito.');
     const c = await this.read(t);
-    E.checkLock(c, { seller: this.address, buyer: t.mediator, amount: t.gross - fee(t.gross), mediatorSells: false, state: S.Open });
+    const k = this.terms(t);
+    E.checkLock(c, { seller: this.address, buyer: t.mediator, amount: k.amount, mediatorSells: false, state: S.Open });
+    check(c.fee === k.fee, 'Comissão do escrow divergente.');
     t.step = 'Travando o USDC no escrow…'; this.e.changed();
-    await this.approve(t, t.gross, second);
+    await this.approve(t, k.amount + k.fee, second);
     check(!t.failed, 'Operação cancelada.');
     await this.tx(t, E.calls.fund(t.trade), second);
     t.funded = this.now();
@@ -510,7 +521,11 @@ export class EscrowDesk {
     const o = e.state.offers.find(x => x.id === r.offer && x.escrow === 1 && !x.closed && x.expires > this.now());
     check(o && o.price === r.price && o.side === (sell ? 'Venda' : 'Compra'), 'Cobrança expirada ou já usada.');
     check(r.cents <= 5000 || e.account.protected, 'Oferta sem autorização de valor elevado.');
-    const gross = convert(r.cents, o.price), f = fee(gross), bond = E.minBond(gross);
+    // Regra do Luan (18/12): comissão e gás são de quem usa o Zypay. O mediador só aceita clientes
+    // que combinam essa regra (payer: 1); app antigo ou adulterado sem ela é recusado.
+    check(r.payer === 1, 'Atualize o Zypay: no PIX, a comissão e o gás agora são pagos por quem usa o app.');
+    const gross = convert(r.cents, o.price), k = E.pixTerms(r.kind, gross), f = k.fee, bond = E.minBond(Math.max(gross, k.amount));
+    check(k.amount > 0, 'Valor abaixo do mínimo: não cobre a comissão e o gás da rede.');
     check(gross <= o.qty, 'A oferta não cobre esse valor.');
     const provider = await this.bank(e.account.id, o.binding);
     if (!sell) {
@@ -530,7 +545,7 @@ export class EscrowDesk {
     const client = r.wallet.toLowerCase();
     const id = v2 ? await tradeKey2(r.id, sell ? this.address : client, sell ? client : this.address) : await tradeKey(r.id);
     const t = { id: r.id, escrow: true, role: 'mediator', maker: true, kind: r.kind, contract, peer: from, offer: o.id, cents: r.cents,
-      price: o.price, gross, trade: id, client: r.wallet.toLowerCase(), mediator: this.address, binding: o.binding,
+      price: o.price, gross, payer: true, trade: id, client: r.wallet.toLowerCase(), mediator: this.address, binding: o.binding,
       created: this.now(), expires: this.now() + fundWindow, step: 'Travando no escrow…', sender: sell };
     if (!sell) { t.code = r.code; t.pix = await digest(r.code); t.receiver = r.receiver; }
     // A oferta continua com o que sobrou; fecha quando o resto não cobre um PIX mínimo.
@@ -547,8 +562,8 @@ export class EscrowDesk {
         check(pixCode(charge.code).cents === r.cents, 'A cobrança PIX não tem o valor combinado.');
         t.receiver = { name: label(pixCode(charge.code).name), bank: institutions[provider.id] || '' };
         Object.assign(t, { ref: charge.ref, code: charge.code });
-        reply = { trade: id, wallet: this.address, code: charge.code, receiver: t.receiver, contract };
-      } else reply = { trade: id, wallet: this.address, receiver: t.receiver, contract };
+        reply = { trade: id, wallet: this.address, code: charge.code, receiver: t.receiver, contract, payer: 1 };
+      } else reply = { trade: id, wallet: this.address, receiver: t.receiver, contract, payer: 1 };
       await this.save();
     } catch (err) {
       Object.assign(t, { error: err.message, failed: this.now() }); o.qty += gross; o.closed = false;
@@ -575,15 +590,18 @@ export class EscrowDesk {
         // cobranças sem pagar só para receber o gás.
         const day = this.now() - 86400000;
         const given = this.list.some(x => x !== t && x.advanced && x.created > day && (x.peer === t.peer || x.client === t.client));
-        const advance = given ? 0 : await this.balance(t.client).then(b => b < E.gasAdvance ? E.gasAdvance : 0, () => 0);
+        const k = this.terms(t);
+        // O contrato exige adiantamento menor que o valor entregue.
+        const advance = given || k.amount <= E.gasAdvance ? 0 : await this.balance(t.client).then(b => b < E.gasAdvance ? E.gasAdvance : 0, () => 0);
         if (advance) t.advanced = true;
-        await this.approve(t, gross + f + bond);
-        const terms = { seller: this.address, buyer: t.client, amount: gross, fee: f, bond, advance };
+        await this.approve(t, k.amount + k.fee + bond);
+        const terms = { seller: this.address, buyer: t.client, amount: k.amount, fee: k.fee, bond, advance };
         await this.tx(t, this.v2(t) ? E.calls.open2({ salt: await tradeSalt(t.id), ...terms }) : E.calls.open({ id, ...terms }));
         t.step = 'USDC travado. Aguardando o PIX na instituição.';
       } else {
         await this.approve(t, bond);
-        const terms = { seller: t.client, buyer: this.address, amount: gross - f, fee: f, bond };
+        const k = this.terms(t);
+        const terms = { seller: t.client, buyer: this.address, amount: k.amount, fee: k.fee, bond };
         await this.tx(t, this.v2(t) ? E.calls.open2({ salt: await tradeSalt(t.id), ...terms }) : E.calls.open({ id, ...terms }));
         t.step = 'Caução travada. Aguardando o cliente travar o USDC.';
       }
