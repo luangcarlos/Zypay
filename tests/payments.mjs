@@ -361,6 +361,9 @@ async function directScenario() {
   await act(a,'transferOptions');
   await act(a,'contactPage');
   await waitFor(a,'#contactList');
+  // Os contatos só aparecem depois da busca.
+  assert.doesNotMatch(await a.run('contactList.innerText'),/Loja B/);
+  await a.run("(()=>{const i=document.getElementById('contactSearch');i.value='Loja';i.dispatchEvent(new Event('input',{bubbles:true}));})()");
   assert.match(await a.run('contactList.innerText'),/Loja B/);
   await act(a,'contactPick|'+target);
   assert.equal(await a.run('contactId.value'),target);
