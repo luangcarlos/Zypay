@@ -26,6 +26,10 @@ Esta pasta fica fora da distribuição assinada do app (`tools/sign-release.mjs`
 
 ## Testes e publicação
 
+**Sem Node:** abra `contracts/deploy.html` no navegador (por exemplo `http://localhost/Zypay2/app/contracts/deploy.html` no XAMPP). A página cria uma carteira descartável só para a testnet, mostra o saldo de CELO de teste e publica o MockUSDC e o ZypayEscrow na Celo Sepolia com o bytecode já compilado em `build/`. Ela recusa qualquer rede que não seja testnet.
+
+Com Node:
+
 ```
 cd contracts
 npm install
