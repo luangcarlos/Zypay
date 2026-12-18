@@ -1,0 +1,21 @@
+// Clique único sem senha de transações: total por 24 h, acima disso pede a senha da conta.
+import assert from 'node:assert/strict';
+import {overDaily,recordSpend,clearSpend,dailyFree} from '../auth/daily.js';
+const id='conta-teste', t0=1_800_000_000_000;
+assert.equal(dailyFree.cents,15000);
+assert.equal(dailyFree.gross,30000000);
+assert.equal(overDaily(id,{kind:'payPix',cents:5000,ref:'a'},t0),false,'R$ 50 dentro do limite');
+recordSpend(id,{kind:'payPix',cents:5000,ref:'a'},t0);
+recordSpend(id,{kind:'payPix',cents:5000,ref:'a'},t0+1000);
+assert.equal(overDaily(id,{kind:'payPix',cents:5000,ref:'a'},t0+2000),false,'etapas da mesma negociação contam uma vez');
+recordSpend(id,{kind:'payPix',cents:5000,ref:'b'},t0+3000);
+assert.equal(overDaily(id,{kind:'payPix',cents:5000,ref:'c'},t0+4000),false,'R$ 150 no total ainda vale');
+assert.equal(overDaily(id,{kind:'payPix',cents:5001,ref:'c'},t0+4000),true,'acima de R$ 150 em 24 h pede senha');
+assert.equal(overDaily(id,{kind:'zypay',gross:30000000,ref:'z'},t0+4000),false,'USDC conta separado');
+assert.equal(overDaily(id,{kind:'zypay',gross:30000001,ref:'z'},t0+4000),true);
+recordSpend(id,{kind:'payPix',cents:9000,ref:'d'},t0+5000);
+assert.equal(overDaily(id,{kind:'payPix',cents:0},t0+6000),false,'operação sem valor (aprovação) não trava');
+assert.equal(overDaily(id,{kind:'payPix',cents:100,ref:'e'},t0+86400000+3001),false,'janela de 24 h');
+clearSpend(id);
+assert.equal(overDaily(id,{kind:'payPix',cents:15000,ref:'f'},t0),false,'sair da conta zera');
+console.log('daily-limit ok');
