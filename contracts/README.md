@@ -27,7 +27,7 @@ Esta pasta fica fora da distribuição assinada do app (`tools/sign-release.mjs`
 - **Id da negociação amarrado às partes.** `tradeId = keccak256(salt, seller, buyer)` e `open(salt, Terms)`: um terceiro não consegue ocupar o id de outra negociação.
 - `trades(id)` devolve 15 campos (os 12 da v1 mais `disputeWindow`, `resolveBy`, `unpaid`).
 
-A v1 continua valendo para negociações já abertas e para apps sem a v2. O app só usa a v2 quando `deploymentsV2[42220]` estiver preenchido.
+A v1 continua valendo para negociações já abertas e para apps sem a v2. Publicado na rede principal em 18/12/2026 pelo botão único do app (já removido), assinado pela carteira Zypay do Luan.
 
 ## Limites
 
@@ -57,6 +57,7 @@ A Alfajores foi desativada pela Celo; a testnet atual é a Celo Sepolia (chain 1
 | Rede | ZypayEscrow | Token |
 | --- | --- | --- |
 | Celo Sepolia (11142220) | `0xf5f0b4b3a89dc6eff430824c9c9c8d8a418e4680` | MockUSDC `0xbad3793b6ae086bf843df9f70cb8de7e21522996` |
-| Celo (42220) | `0x4a323aeb706846798f871f722af222a34775ac0a` | USDC nativo (publicado em 18/12/2026, tx `0x2912ec79dc48db717c669f7dd2dfaa37ecdf2114032b25dce96e2fa3e9e0af3e`) |
+| Celo (42220), v2 | `0x5e2275efb4fa258f5c38344f6bfa981f1300afae` | USDC nativo (publicado em 18/12/2026, tx `0x33f8c5772b7de078c9b95788a36fa0a48e61d35e77f7aefc4f34dc7f1f1f2987`) |
+| Celo (42220), v1 | `0x4a323aeb706846798f871f722af222a34775ac0a` | USDC nativo (publicado em 18/12/2026, tx `0x2912ec79dc48db717c669f7dd2dfaa37ecdf2114032b25dce96e2fa3e9e0af3e`) |
 
 Transações da Celo Sepolia: `0xa83814c836b2a72070edb40c7a632082ccfb165b17860a2917930d9521c7fbf1` (MockUSDC) e `0x3e409f93ce006a9ccae1eb5e133234bdb4287338ae838e03a3f12057b344f999` (escrow).

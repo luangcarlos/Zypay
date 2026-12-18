@@ -77,7 +77,7 @@ O ZypayEscrow ([contracts/](contracts/README.md)) está publicado na Celo em `0x
 - Pagar PIX: o mediador trava a caução; o cliente confere e, em Transferir, trava o USDC. O mediador paga o PIX e marca pago. O cliente libera ou contesta; sem contestação em 6 h, o mediador recebe. Sem PIX pago em 30 min, o cliente recupera o USDC e leva a caução.
 - A comissão de 0,5% vai à carteira oficial pelo próprio contrato. As negociações ficam no diário cifrado da conta (`state.escrows`), que entra no backup.
 
-**Contrato v2 (quando publicado).** Com `deploymentsV2[42220]` preenchido, negociações novas entre apps atualizados usam o ZypayEscrowV2:
+**Contrato v2** (`0x5e2275efb4fa258f5c38344f6bfa981f1300afae`, publicado em 18/12/2026). Negociações novas entre apps atualizados usam o ZypayEscrowV2:
 
 - Receber PIX é automático: o mediador consulta a instituição pelo código Copia e Cola e libera quando o PIX cai. Não existe o botão "Já pagaram".
 - Sem PIX em 30 min, o mediador abre a contestação sozinho e gera um código novo. Só aí o cliente recebe a notificação "Contestação aberta", com os dados da transação e o código para concluir. Quando o PIX cai, o USDC é liberado sozinho e a contestação é encerrada.
