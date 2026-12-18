@@ -343,18 +343,19 @@ async function directScenario() {
   await submit(a,{contactId:target,contactValue:'10,00',contactName:'Loja B'},'[data-submit=contactTransfer]');
   await waitFor(a,'[data-action=autoTransfer]');
   assert.doesNotMatch(await screen(a),/0,000001|teste/);
-  // Quem recebe vê a janela fora da tela da cobrança.
-  await until(()=>b.run("document.querySelector('#zyProcessing .zy-title')?.textContent==='Recebendo transferência'"),'janela do recebedor');
-  assert.match(await b.run("document.querySelector('#zyProcessing .zy-step').textContent"),/^Etapa \d de 4$/);
+  // Transferência por ID de usuário: quem recebe não vê janela, só a notificação ao concluir.
+  await b.run("window.__toasts=[];new MutationObserver(()=>{const t=document.getElementById('visualToast');if(t)window.__toasts.push(t.textContent)}).observe(document.body,{childList:true,subtree:true});window.__pushed=[];Object.defineProperty(window,'Notification',{configurable:true,value:{permission:'granted'}});"+
+    "navigator.serviceWorker.ready.then(r=>{r.showNotification=(title,o)=>{window.__pushed.push(title+' | '+o.body);return Promise.resolve();};})");
   await sign(a);
   await settle(a,b,2);
   await done(a);
-  await until(()=>b.run("document.querySelector('#zyProcessing .zy-title')?.textContent==='Concluído'"),'recebimento concluído',60000);
-  assert.equal(await b.run("document.querySelector('#zyProcessing .zy-logs-title').textContent"),'Ver detalhes');
   await until(()=>a.run("document.querySelector('#zyProcessing .zy-title')?.textContent==='Concluído'"),'envio concluído',60000);
+  await until(()=>b.run("window.__toasts.some(t=>/Transferência recebida/.test(t))"),'aviso de recebimento',60000);
+  assert.equal(await b.run("!!document.getElementById('zyProcessing')"),false);
+  await until(()=>b.run("window.__pushed.some(n=>/Entrada/.test(n))"),'notificação do sistema no recebedor',20000);
   assert.equal(await a.run('mock.txs.length'),2);
   assert.equal(await a.run('parseInt(mock.txs[0].input.slice(74,138),16)')>1,true);
-  for (const t of [a,b]) await click(t,'#zyProcessing .zy-close');
+  await click(a,'#zyProcessing .zy-close');
   // Contato salvo com o nome, selecionável na próxima transferência.
   await act(a,'navigate|Transferências');
   await act(a,'selectMethod|Zypay');
@@ -380,7 +381,7 @@ async function directScenario() {
   await until(()=>a.run("pdfs.length===1 && pdfs[0].type==='application/pdf' && pdfs[0].size>500"),'comprovante em PDF');
   assert.equal(await a.run("pdfs[0].slice(0,5).text()"),'%PDF-');
   assert.deepEqual(chrome.errors,[]);
-  console.log('OK transferir para contato pelo ID, sem envio de teste, janelas de etapas nos dois lados, contato salvo e taxas no extrato');
+  console.log('OK transferir para contato pelo ID, sem envio de teste, janela só para quem envia, aviso e notificação para quem recebe, contato salvo e taxas no extrato');
 }
 async function scenario() {
   [a,b]=await Promise.all([init(),init()]);
