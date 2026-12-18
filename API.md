@@ -3,7 +3,7 @@
 ## Instalação e uso
 
 1. Para hospedar apenas a API, extraia `Zypay-api.zip` em uma raiz HTTPS com PHP 8.1 ou superior. Preserve `api/` e `p2p/`, incluindo os auxiliares `http.php`, `files.php` e `api.php`. O endpoint é `/api/index.php`. O pacote não publica um bootstrap de descoberta. Use um diretório temporário privado fora da raiz pública, com escrita e travas compartilhadas entre os processos. Também é possível usar a distribuição completa ou apontar para `/p2p/bootstrap.php` em uma instalação atualizada.
-2. Entre na conta no navegador. Abra **Configurações → API**, informe a raiz da instalação ou o caminho completo do endpoint e confirme com a senha de acesso e, se configurada, a de transações. Copie a credencial para o cofre de segredos do seu servidor. O botão **Usar bootstrap padrão** copia o endereço salvo naquele momento. Alterar o bootstrap depois não muda automaticamente a rota da API.
+2. Marque ao menos um bootstrap como confiável em **Configurações → Rede P2P**. A API só funciona em bootstraps confiáveis. Depois abra **Configurações → API** e confirme com a senha de acesso e, se configurada, a de transações. A tela mostra os endereços da API (um por bootstrap confiável). Copie a credencial e os endereços para o cofre de segredos do seu servidor. Com mais de um bootstrap confiável, o aplicativo atende em todos e o cliente JavaScript troca sozinho para o próximo quando um sai do ar.
 3. Use o módulo ES [api/client.js](api/client.js) no seu servidor JavaScript com Web Crypto e fetch. O arquivo é independente e pode ser copiado junto com a integração. O cliente e o aplicativo precisam usar a mesma URL final. Mantenha a chave fora de páginas públicas, parâmetros de URL, histórico, registros e repositórios.
 4. Mantenha uma aba da carteira conectada e desbloqueada para receber novas solicitações. O PHP não possui a carteira, as senhas ou um processo de assinatura. Quando a aba é bloqueada, a API pausa. As operações já assinadas podem prosseguir enquanto o navegador permitir. Um bootstrap sem o aplicativo disponível não consegue movimentar saldo.
 
@@ -26,7 +26,8 @@ Para solicitar um pagamento, use `request('pagar', ['tipo'=>'zypay', 'codigo'=>$
 ```js
 import { zypay } from './api/client.js'
 
-const api = zypay(process.env.ZYPAY_URL, process.env.ZYPAY_KEY)
+// Um endereço ou a lista dos bootstraps confiáveis, separados por vírgula na variável.
+const api = zypay(process.env.ZYPAY_URL.split(','), process.env.ZYPAY_KEY)
 const saldo = await api.saldo()
 const cotacao = await api.cotacao()
 
