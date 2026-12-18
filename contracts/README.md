@@ -1,0 +1,37 @@
+# Escrow com caução do mediador
+
+`ZypayEscrow.sol` guarda o USDC de uma negociação do Mercado até que as regras liberem. Não tem dono, pausa, atualização ou saque administrativo. Ninguém tem uma chave que movimente o saldo do contrato, nem o Zypay. A carteira da comissão (`0x2994468a60f4843986bc0c7C604d2478aD7bDB46`) é constante no código e a comissão mínima de 0,5% é conferida pelo contrato.
+
+Esta pasta fica fora da distribuição assinada do app (`tools/sign-release.mjs` não a inclui). O app usa `payments/escrow.js`.
+
+## Papéis
+
+- **seller**: quem trava o USDC. No Receber PIX é o mediador; no Pagar PIX é o cliente.
+- **buyer**: quem paga o PIX e recebe o USDC. No Receber PIX é o cliente; no Pagar PIX é o mediador, que paga o PIX ao destino.
+- **mediador**: sempre trava uma caução (padrão do app: 20% do valor). Ele a perde para o outro lado se não cumprir o prazo.
+
+## Fluxos
+
+**Receber PIX.** O mediador chama `open` e trava USDC, comissão e caução numa transação. O cliente confere o contrato e só então paga o PIX. O contrato adianta até 0,05 USDC ao cliente para o gás (o app usa 0,02), descontado do valor final. O cliente marca "paguei" (`act MarkPaid`), por conta própria ou com assinatura retransmitida por qualquer nó. O mediador tem 6 h para liberar (`act Release`) ou contestar (`act Dispute`). Se não fizer nenhum dos dois, qualquer pessoa chama `claim` e o cliente recebe o USDC e a caução. Entregar depois do prazo também entrega a caução ao cliente. Se o cliente não marcar o pagamento em 30 min, o mediador recupera tudo com `reclaim`, menos o adiantamento.
+
+**Pagar PIX.** O mediador chama `open` e trava só a caução. O cliente confere e trava o USDC com `fund`. O mediador paga o PIX e marca "paguei". O cliente tem 6 h para liberar ou contestar. Sem resposta, o mediador recebe com `claim`. Se o mediador não marcar o pagamento no prazo, o cliente recupera o USDC e a caução com `reclaim`. O mediador pode desistir antes do prazo sem perder a caução.
+
+**Contestação.** O valor fica travado até que um dos lados ceda (o seller libera ou o buyer cancela) ou que os dois assinem um acordo (`settle`) dividindo o que está travado. Não existe árbitro nem prazo que libere sozinho, porque o contrato não consegue ver o PIX. Quem contesta sem razão não ganha nada, e o mediador que retém um PIX perde a caução e continua sem o USDC. As denúncias automáticas e a reputação continuam valendo.
+
+## Limites
+
+- O contrato não comprova que o PIX foi pago. Ele só garante que o USDC existe, que nenhum lado o retira sozinho e que o lado que some perde.
+- Uma contestação sem acordo deixa o valor travado indefinidamente.
+- Não foi auditado. Antes da rede principal, recomenda-se auditoria externa.
+
+## Testes e publicação
+
+```
+cd contracts
+npm install
+npm test            # compila com solc 0.8.28 e roda os testes numa EVM local (ganache)
+ZYPAY_DEPLOY_KEY=0x... node deploy.mjs sepolia --send   # testnet Celo Sepolia (gás em CELO de teste)
+ZYPAY_DEPLOY_KEY=0x... node deploy.mjs mainnet          # mostra o custo; --send publica pagando gás em USDC
+```
+
+A Alfajores foi desativada pela Celo; a testnet atual é a Celo Sepolia (chain 11142220). Depois de publicar, preencha `deployments` em `payments/escrow.js` e assine a distribuição. Enquanto `deployments[42220]` for nulo, o app segue o fluxo atual, com o envio de teste de 0,000001 USDC.
