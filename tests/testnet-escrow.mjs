@@ -17,6 +17,7 @@ await new Promise(r => chain.listen(18545, r));
 const types = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.html': 'text/html' };
 const http = createServer((req, res) => {
   const path = normalize(join(root, decodeURIComponent(req.url.split('?')[0])));
+  if (path.endsWith('test.html')) { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<!doctype html>'); }
   if (!path.startsWith(root) || !existsSync(path)) { res.writeHead(404); return res.end(); }
   res.writeHead(200, { 'content-type': types[extname(path)] || 'text/plain' });
   res.end(path.endsWith('test.html') ? '' : readFileSync(path));

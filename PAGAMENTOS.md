@@ -67,9 +67,19 @@ Todas as ordens novas, inclusive a transferência direta Zypay, dividem o princi
 
 A troca entre PIX e Celo não é atômica. O mediador pode ficar offline, não honrar a troca ou informar um comprovante falso. O outro cliente tem acesso ao relato assinado do mediador sobre o PIX. A comprovação bancária independente só está disponível a quem tem acesso à instituição. O teste não garante a entrega do PIX ou do saldo. Para um BR Code de terceiros, o teste ocorre em USDC. A instituição paga o código uma única vez no valor confirmado, pois uma tentativa parcial pode invalidar uma cobrança de uso único.
 
-## Teste de liquidez
+## PIX com escrow (rede principal)
 
-O contrato de escrow com caução do mediador está em [contracts/](contracts/README.md), mas ainda não foi publicado na rede principal e o app não o usa. Enquanto isso, não existe custódia: cada carteira mantém o próprio saldo até assinar cada etapa. A segurança vem de consultar a liquidez antes de cada envio e de arriscar apenas o valor mínimo da rede, 0,000001 USDC, até que todos confirmem que o restante existe.
+O ZypayEscrow ([contracts/](contracts/README.md)) está publicado na Celo em `0x4a323aeb706846798f871f722af222a34775ac0a`. Mediadores com saldo para a caução de 20% (mais o gás) anunciam ofertas com `escrow:1`, e clientes atualizados negociam com eles pelo contrato, sem o envio de teste de 0,000001 USDC (`payments/escrow-desk.js`, gás em USDC por CIP-64 em `payments/escrow-chain.js`):
+
+- Receber PIX: o mediador trava USDC, comissão e caução antes de gerar o QR. O cliente confere o contrato antes de mostrar o QR. O mediador libera quando a instituição confirma o PIX. Se o cliente marcar "PIX pago" e o mediador não liberar em 6 h, o cliente resgata o USDC e a caução. Quem não tem USDC recebe 0,02 USDC adiantados para o gás.
+- Pagar PIX: o mediador trava a caução; o cliente confere e, em Transferir, trava o USDC. O mediador paga o PIX e marca pago. O cliente libera ou contesta; sem contestação em 6 h, o mediador recebe. Sem PIX pago em 30 min, o cliente recupera o USDC e leva a caução.
+- A comissão de 0,5% vai à carteira oficial pelo próprio contrato. As negociações ficam no diário cifrado da conta (`state.escrows`), que entra no backup.
+
+Clientes e mediadores antigos, e as transferências Zypay diretas, seguem o fluxo abaixo, com o envio de teste, porque a versão base exige esse teste nos acordos.
+
+## Teste de liquidez (fluxo anterior)
+
+Não existe custódia: cada carteira mantém o próprio saldo até assinar cada etapa. A segurança vem de consultar a liquidez antes de cada envio e de arriscar apenas o valor mínimo da rede, 0,000001 USDC, até que todos confirmem que o restante existe.
 
 | Momento | Quem confere | O que é conferido |
 | --- | --- | --- |

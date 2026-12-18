@@ -16,6 +16,8 @@ const brcode=pix+crc(pix);
 
 // Bloquear toda saída financeira. O teste usa os canais WebRTC, o PHP e chaves temporárias reais.
 function fixture(code) {
+  // Estes cenários cobrem o fluxo anterior (clientes e mediadores sem escrow).
+  window.ZYPAY_LEGACY_ONLY=true;
   const original=fetch;
   window.NDEFReader=class {
     async write(value,{signal,overwrite}) {
