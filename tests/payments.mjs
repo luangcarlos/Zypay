@@ -422,7 +422,9 @@ async function scenario() {
   console.log('OK cobrança própria recusada e retomada depois de perder o ACK e reler o código sem reenviar');
   // Quem recebe vê a janela de processamento assim que o pagador lê o código.
   await until(()=>b.run("document.querySelector('#zyProcessing .zy-title')?.textContent==='Recebendo transferência'"),'janela do recebedor Zypay');
-  assert.ok((await screen(a)).includes(commissionAddress));
+  // Endereço encurtado na tela, inteiro no título e no botão de copiar.
+  assert.ok((await a.run("document.querySelector('#screen').innerHTML")).includes(commissionAddress));
+  assert.ok((await screen(a)).includes(commissionAddress.slice(0,6)+'…'+commissionAddress.slice(-4)));
   assert.match(await a.run("document.querySelector('#screen').innerText"),/0 nó\(s\) e 1 bootstrap/);
   if (process.argv.includes('--auto')) {
     // Um clique em Transferir: sem senha, janela de processamento e resultado final.
