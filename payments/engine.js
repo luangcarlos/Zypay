@@ -434,7 +434,8 @@ export class Engine {
     // Ofertas com escrow só contam depois que o mediador confirmou que está pronto agora.
     const ref=referenceNow()?.price;
     if (!ref) reference().catch(()=>{});
-    const usable=this.mesh.offers().filter(o=>!blockedWallets.has(String(o.wallet).toLowerCase()) && fairOffer(o,ref) && !weakNode(o.node))
+    const usable=this.mesh.offers().filter(o=>!blockedWallets.has(String(o.wallet).toLowerCase()) && fairOffer(o,ref) && !weakNode(o.node) &&
+      !(kind==='receivePix' && this.escrow?.deniedOffer(o)))
       .map(o=>o.escrow===1 && this.escrow ? {...o,qty:this.escrow.readyQty(o)} : o).filter(o=>o.qty>0);
     return capacity(usable,kind==='payPix'?'Compra':'Venda',this.blocked,
       o=>pixLimit(this.state,o.node,this.stats.get(o.node)));
@@ -471,6 +472,7 @@ export class Engine {
       if (!globalThis.ZYPAY_FORCE_PROBE) req.direct=1;
       if (cents>pixLimit(this.state,offer.node,this.stats.get(offer.node))) continue;
       if (weakNode(offer.node)) continue;
+      if (kind==='receivePix' && this.escrow?.deniedOffer(offer)) continue;
       // Recebimento PIX: o mediador precisa ter na Celo o USDC e a comissão antes de qualquer PIX.
       if (kind==='receivePix') {
         const gross=convert(cents,offer.price);
