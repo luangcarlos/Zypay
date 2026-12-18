@@ -4,7 +4,7 @@ import { keccak_256 } from '../auth/vendor/hashes/sha3.js';
 import { addressOf } from '../auth/wallet.js';
 import { newIdentity } from '../p2p/protocol.js';
 import { signed, validateBlock, validateReport, offender } from '../payments/journal.js';
-import { capacity, liquidityShortage, pageOf, candidates, commissionAddress, convert, crc, digest, fee, invoiceCode, parseInvoice, pixCode, units } from '../payments/rules.js';
+import { capacity, liquidityShortage, pageOf, candidates, fairOffer, commissionAddress, convert, crc, digest, fee, invoiceCode, parseInvoice, pixCode, units } from '../payments/rules.js';
 import { quote, signStep, token, confirmed } from '../payments/celo.js';
 
 assert.equal(units('0,000001'),1);
@@ -18,6 +18,15 @@ const offer={qty:2000000,price:5000000,side:'Venda',expires:10,id:'a'};
 assert.deepEqual(candidates([{...offer,qty:1999999},{...offer,price:6000000},offer,
   {...offer,expires:1},{...offer,side:'Compra'},{...offer,node:'banned'}],'Venda',1000,new Set(['banned']),2)
   .map(o=>o.price),[5000000,6000000]);
+// Pagar PIX: o mediador compra USDC; o cliente começa pelo maior preço de compra (envia menos USDC).
+assert.deepEqual(candidates([{...offer,qty:5000000,side:'Compra',price:4000000,id:'b'},{...offer,qty:5000000,side:'Compra',price:4800000,id:'c'}],
+  'Compra',1000,new Set(),2).map(o=>o.price),[4800000,4000000]);
+// Faixa de preço justo (25%): compra muito abaixo ou venda muito acima da cotação externa fica de fora.
+assert.equal(fairOffer({side:'Compra',price:3700000},5000000),false);
+assert.equal(fairOffer({side:'Compra',price:3800000},5000000),true);
+assert.equal(fairOffer({side:'Venda',price:6300000},5000000),false);
+assert.equal(fairOffer({side:'Venda',price:6250000},5000000),true);
+assert.equal(fairOffer({side:'Venda',price:9000000},undefined),true);
 const inv={id:crypto.randomUUID(),node:'a'.repeat(64),gross:1000000,expires:Date.now()+60000,to:commissionAddress};
 assert.deepEqual(parseInvoice(invoiceCode(inv)),inv);
 assert.throws(()=>parseInvoice(invoiceCode({...inv,expires:Date.now()-1})));
