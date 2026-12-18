@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { getPublicKey, recoverPublicKeyAsync } from '../auth/vendor/secp256k1/index.js';
 import * as E from '../payments/escrow.js';
 
-assert.equal(E.escrowActive(), false, 'sem contrato na rede principal, o fluxo atual (com envio de teste) continua');
-assert.equal(E.escrowAddress(42220), null);
+assert.equal(E.escrowActive(), true, 'contrato publicado na rede principal');
+assert.equal(E.escrowAddress(42220), '0x4a323aeb706846798f871f722af222a34775ac0a');
 const id = E.tradeId('ab'.repeat(32));
 assert.match(id, /^0x[0-9a-f]{64}$/);
 assert.notEqual(id, E.tradeId('cd'.repeat(32)));
@@ -18,4 +18,4 @@ const raw = Uint8Array.from([parseInt(sig.slice(130), 16) - 27, ...sig.slice(2, 
 const pub = await recoverPublicKeyAsync(raw, E.actionDigest(42220, contract, id, 0), { prehash: false });
 assert.deepEqual(Array.from(pub), Array.from(getPublicKey(secret)), 'a assinatura recupera a carteira');
 assert.throws(() => E.decodeTrade('0x12'), /inválida/);
-console.log('OK escrow: desligado na rede principal, ids, calldata e assinatura das ações');
+console.log('OK escrow: publicado na rede principal, ids, calldata e assinatura das ações');

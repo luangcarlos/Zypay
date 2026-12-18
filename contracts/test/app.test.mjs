@@ -50,5 +50,5 @@ test('app: abre, retransmite "paguei" assinado pelo app, libera e lê o estado',
   await send(mediator, E.calls.act(id, E.Action.Release));
   assert.equal((await read()).state, E.State.Released);
   assert.equal(await usdc.balanceOf(c), BigInt(amount));
-  assert.equal(E.escrowActive(), false, 'sem contrato na rede principal o fluxo antigo continua');
+  assert.equal(E.escrowActive(), true, 'contrato publicado na rede principal');
 });
