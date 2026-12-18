@@ -9,6 +9,9 @@ import {once} from 'node:events';
 const pass='Mesa de testes com quatro janelas!';
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 const act=(t,name)=>click(t,'[data-action="'+name+'"]');
+// A tela da ordem não tem mais "Consultar andamento" (o motor avança sozinho a cada 10 s).
+// Para não esperar o ciclo, o teste dispara a mesma ação por um botão temporário.
+const refresh=t=>t.run(`(()=>{if(!document.getElementById('orderStatus'))return;const b=document.createElement('button');b.dataset.action='refreshOrder';b.hidden=true;document.getElementById('screen').append(b);b.click();b.remove();})()`);
 // Erros do início de uma operação aparecem na janela de etapas (com os logs); fecha a janela depois.
 async function refused(t,pattern,label) {
   await until(()=>t.run(`${pattern}.test((document.querySelector('#zyProcessing .zy-close')?.style.display==='' ?
@@ -134,18 +137,18 @@ async function init() {
 async function settle(sender,receiver,n) {
   if (n>2) {
     await until(()=>sender.run(`mock.txs.length===${n-2}`),'somente teste publicado',20000);
-    await until(()=>sender.run("!!document.querySelector('[data-action=refreshOrder]:enabled')"),'aguardando o outro nó');
+    await until(()=>sender.run("!!document.querySelector('#orderStatus') && document.getElementById('payError')?.textContent!=='Verificando…'"),'aguardando o outro nó');
     assert.equal(await sender.run('mock.txs.length'),n-2);
     const chain=await sender.run('mock.chain');
     await receiver.run(`Object.assign(mock.chain,${JSON.stringify(chain)})`);
-    if (n===3) await Promise.all([receiver.run("document.querySelector('[data-action=refreshOrder]')?.click()"),act(sender,'refreshOrder')]);
-    else await act(sender,'refreshOrder');
+    if (n===3) await Promise.all([refresh(receiver),refresh(sender)]);
+    else await refresh(sender);
   }
   await until(()=>sender.run(`mock.txs.length===${n}`),'publicação de todos os envios',20000);
   const chain=await sender.run('mock.chain');
   await receiver.run(`Object.assign(mock.chain,${JSON.stringify(chain)})`);
-  await waitFor(sender,'[data-action=refreshOrder]');
-  await act(sender,'refreshOrder');
+  await waitFor(sender,'#orderStatus');
+  await refresh(sender);
 }
 async function done(t) {
   await until(()=>t.run(`document.querySelector('#orderStatus')?.textContent==='Concluído'`),'confirmação bilateral',32000);
@@ -467,7 +470,7 @@ async function scenario() {
     assert.equal(await a.run('mock.txs.length'),3);
     await click(a,'#zyProcessing .zy-close');
     await done(a);
-    await b.run("document.querySelector('[data-action=refreshOrder]')?.click()");
+    await refresh(b);
     await done(b);
     assert.deepEqual(chrome.errors,[]);
     console.log('OK transferência em um clique: sem senha, processamento e conclusão');
@@ -479,19 +482,19 @@ async function scenario() {
     await sign(a);
     await until(()=>a.run('mock.txs.length===1'),'teste publicado');
     await a.run("mock.balance='0x10'");
-    await act(a,'refreshOrder');
+    await refresh(a);
     await until(async()=>(await text(a)).includes('Saldo USDC insuficiente'),'remetente sem saldo após o teste');
     assert.equal(await a.run('mock.txs.length'),1);
     await a.run("mock.balance='0x3b9aca00'");
     await b.run(`Object.assign(mock.chain,${JSON.stringify(await a.run('mock.chain'))});mock.balance='0x10'`);
-    await act(a,'refreshOrder');
+    await refresh(a);
     await until(()=>persisted(b,"db.state.orders[0].fraud?.reason==='liquidity' && db.state.orders[0].failed==='liquidity'"),
       'fraude de liquidez detectada pelo recebedor');
     await until(async()=>/não confirmou os dados ou o saldo/.test(await text(a)),'recusa do restante');
     assert.equal(await a.run('mock.txs.length'),1);
     assert.ok(await persisted(b,'!!db.state.orders[0].reportedAt && db.state.reports.length===1'));
     await until(()=>persisted(a,'db.state.reports.length===1'),'denúncia automática propagada');
-    await act(a,'refreshOrder');
+    await refresh(a);
     assert.equal(await a.run('mock.txs.length'),1);
     assert.deepEqual(chrome.errors,[]);
     console.log('OK transferência direta: teste mínimo, saldo conferido de novo, saque após o teste denunciado sem enviar o restante');
@@ -528,7 +531,7 @@ async function scenario() {
   await a.run('mock.fail=true');
   await sign(a);
   await until(()=>a.run('mock.txs.length===1'),'timeout simulado');
-  await act(a,'refreshOrder');
+  await refresh(a);
   await settle(a,b,3);
   await done(a);await done(b);
   const txs=await a.run("mock.txs");
@@ -608,10 +611,10 @@ async function scenario() {
   await waitFor(b,'#pendingOrders [data-action^=showOrder]');
   await click(b,'#pendingOrders [data-action^=showOrder]');
   await b.run('mock.rest=true');
-  await act(b,'refreshOrder');
+  await refresh(b);
   // O mediador pode entregar o USDC logo em seguida, então confere o crédito persistido.
   await until(()=>persisted(b,'db.state.orders[0].credit===true'),'PIX integral recebido pelo mediador');
-  await act(a,'refreshOrder');
+  await refresh(a);
   await until(()=>a.run("orderStatus.textContent.includes('PIX confirmado')"),'PIX confirmado ao recebedor');
   // Depois do PIX confirmado, o recebedor vê a janela de processamento enquanto cobra o mediador,
   // e o mediador envia o USDC sozinho, sem clicar em Transferir.
@@ -669,7 +672,7 @@ async function scenario() {
   // A oferta publicada é o consentimento: o PIX é autorizado sem aprovação manual
   // e só sai depois da finalização na Celo.
   await until(async()=>{
-    await b.run("document.querySelector('[data-action=refreshOrder]')?.click()");
+    await refresh(b);
     await pause(500);
     return b.run("!!document.querySelector('[data-action=cancelQueuedPix]') && !document.querySelector('#payPassword,[data-action=autoTransfer]')");
   },'PIX autorizado sozinho pelo mediador',30000);
@@ -705,15 +708,15 @@ async function scenario() {
   // A oferta publicada é o consentimento: o PIX é autorizado sem aprovação manual
   // e só sai depois da finalização na Celo.
   await until(async()=>{
-    await b.run("document.querySelector('[data-action=refreshOrder]')?.click()");
+    await refresh(b);
     await pause(500);
     return b.run("!!document.querySelector('[data-action=cancelQueuedPix]') && !document.querySelector('#payPassword,[data-action=autoTransfer]')");
   },'PIX autorizado sozinho pelo mediador',30000);
   assert.equal(await b.run("mock.woovi.includes('payment')"),false);
   await b.run('mock.hold=false');
-  await act(b,'refreshOrder');
+  await refresh(b);
   await until(()=>b.run("mock.woovi.some(x=>x.startsWith('payment/'))"),'pagamento PIX');
-  await a.run("document.querySelector('[data-action=refreshOrder]')?.click()");
+  await refresh(a);
   await done(a);await done(b);
   assert.equal(await b.run("mock.woovi.filter(x=>x==='payment').length"),1);
   assert.equal(await b.run("mock.woovi.filter(x=>x==='payment/approve').length"),1);
