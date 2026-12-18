@@ -307,12 +307,29 @@ export function paymentUI({access,render,back,toast,ask,movements,refresh,field,
     }
     return {title:kindName(o),amount:entry?.[2]||'',lines};
   }
+  // Logo do app (versão para fundo claro) em pixels RGB sobre branco, comprimido quando o aparelho permite.
+  async function pdfLogo() {
+    try {
+      const img=document.querySelector('img.lightlogo');
+      if (!img?.naturalWidth) return null;
+      const width=400, height=Math.round(width*img.naturalHeight/img.naturalWidth);
+      const c=document.createElement('canvas'); c.width=width; c.height=height;
+      const g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,width,height); g.drawImage(img,0,0,width,height);
+      const px=g.getImageData(0,0,width,height).data, rgb=new Uint8Array(width*height*3);
+      for (let i=0,j=0;i<px.length;i+=4) { rgb[j++]=px[i]; rgb[j++]=px[i+1]; rgb[j++]=px[i+2]; }
+      if (typeof CompressionStream==='function') {
+        const data=new Uint8Array(await new Response(new Blob([rgb]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+        return {width,height,data,deflate:true};
+      }
+      return {width,height,data:rgb};
+    } catch { return null; }
+  }
   async function shareReceipt(id) {
     const o=engine?.order(id) || engine?.escrow?.trade(id);
     check(o,'Movimentação não encontrada.');
     const r=receipt(o);
-    const blob=receiptPdf({title:'Comprovante · '+r.title,subtitle:r.amount,lines:r.lines,
-      footer:'Comprovante gerado no aparelho pelo Zypay em '+when(Date.now())+'. Confira as transações em um explorador da rede Celo e o PIX no banco.'});
+    const blob=receiptPdf({title:'Comprovante · '+r.title,subtitle:r.amount,lines:r.lines,logo:await pdfLogo(),
+      footer:'Comprovante gerado no aparelho pelo Zypay em '+new Date().toLocaleString('pt-BR')+'.'});
     const name='comprovante-zypay-'+String(o.id).slice(0,8)+'.pdf';
     if (window.ZypayAndroid?.sharePdf) return window.ZypayAndroid.sharePdf(blob,name);
     const file=new File([blob],name,{type:'application/pdf'});
