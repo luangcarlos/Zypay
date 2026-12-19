@@ -52,7 +52,7 @@ $payload = $envelope['payload'] ?? null;
 check(is_string($payload));
 $decoded = base64_decode($payload, true);
 check(is_string($decoded));
-$req = json_decode($decoded, true, 10);
+$req = filterInput(json_decode($decoded, true, 10));
 check(($req['v'] ?? null) === 1 && ($req['endpoint'] ?? null) === $url);
 check(is_int($req['time'] ?? null) && abs($req['time'] - $now) < 60000, 401);
 foreach (['nonce', 'session'] as $field) {

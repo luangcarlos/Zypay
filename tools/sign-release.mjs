@@ -4,7 +4,21 @@ import { fileURLToPath } from 'node:url';
 import { verifyRelease } from '../payments/release.js';
 process.chdir(fileURLToPath(new URL('../',import.meta.url)));
 const digest=data=>createHash('sha256').update(data).digest('hex');
-const paths=['index.php','app.js','main.js','fraudes.html','manifest.webmanifest','service-worker.js',...['auth','integrations','payments','p2p','api','pwa'].flatMap(dir=>
+// Estilos e imagens em assets/: hash de cada arquivo em pwa/assets.js (assinado com o resto),
+// hash SRI das folhas nas páginas e cópia .bin das imagens (alguns CDNs recodificam PNGs).
+const assets=readdirSync('assets',{recursive:true}).map(f=>'assets/'+f.replaceAll('\\','/'))
+  .filter(f=>/\.(css|png)$/.test(f)).sort();
+for (const path of assets.filter(p=>p.endsWith('.png'))) writeFileSync(path+'.bin',readFileSync(path));
+writeFileSync('pwa/assets.js','// Gerado por tools/sign-release.mjs. Não edite: hashes SHA-256 de assets/ conferidos pelo app.\n'+
+  'export default '+JSON.stringify(Object.fromEntries(assets.map(p=>[p,digest(readFileSync(p))])),null,1)+';\n');
+for (const page of ['index.php','fraudes.php']) {
+  const html=readFileSync(page,'utf8');
+  const next=html.replace(/href="\.\/(assets\/css\/[\w.-]+\.css)" integrity="[^"]*"/g,(_,css)=>
+    `href="./${css}" integrity="sha256-${createHash('sha256').update(readFileSync(css)).digest('base64')}"`);
+  if (next.includes('<?')) throw Error('A página '+page+' deve ser estática.');
+  if (next!==html) writeFileSync(page,next);
+}
+const paths=['index.php','app.js','main.js','fraudes.html','fraudes.php','manifest.webmanifest','service-worker.js',...['auth','integrations','payments','p2p','api','pwa'].flatMap(dir=>
   readdirSync(dir,{recursive:true}).filter(f=>/\.(m?js|php|png)$/.test(f)).map(f=>dir+'/'+f.replaceAll('\\','/')))];
 const files=Object.fromEntries(paths.sort().map(p=>[p,digest(readFileSync(p))]));
 for (const path of paths.filter(p=>/^pwa\/icon-\d+\.png$/.test(p)))
