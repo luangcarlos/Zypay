@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import solc from 'solc';
 process.chdir(fileURLToPath(new URL('./', import.meta.url)));
-const sources = Object.fromEntries(['ZypayEscrow.sol', 'ZypayEscrowV2.sol', 'test/MockUSDC.sol'].map(f => [f, { content: readFileSync(f, 'utf8') }]));
+const sources = Object.fromEntries(['ZypayEscrow.sol', 'ZypayEscrowV2.sol', 'ZypayEscrowV3.sol', 'test/MockUSDC.sol', 'test/MockUSDC3.sol'].map(f => [f, { content: readFileSync(f, 'utf8') }]));
 const input = { language: 'Solidity', sources, settings: { optimizer: { enabled: true, runs: 200 }, evmVersion: 'paris',
   outputSelection: { '*': { '*': ['abi', 'evm.bytecode.object', 'evm.deployedBytecode.object'] } } } };
 const out = JSON.parse(solc.compile(JSON.stringify(input)));
