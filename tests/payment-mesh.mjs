@@ -39,7 +39,6 @@ try {
   const code=await b.run('receiveCode.value');
   await act(a,'navigate|Transferências');
   await act(a,'selectMethod|Zypay');
-  await act(a,'transferOptions');
   await act(a,'codePage');
   assert.equal((await a.state()).connected.includes(all[ib].id),false);
   await submit(a,{transferCode:code},'[data-submit=reviewPayment]');
