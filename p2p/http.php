@@ -6,6 +6,9 @@ require_once __DIR__ . '/files.php';
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
+// A resposta é só dado: nunca pode ser interpretada como página, script ou estilo.
+header("Content-Security-Policy: default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+header('Referrer-Policy: no-referrer');
 header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Methods: POST, OPTIONS');
 header('Access-Control-Allow-Headers: Content-Type');
@@ -14,8 +17,45 @@ header('Access-Control-Max-Age: 600');
 function reply(int $status, array $data = []): never
 {
     http_response_code($status);
-    if ($status !== 204) echo json_encode(['v' => 1, 'ok' => $status === 200] + $data, JSON_UNESCAPED_SLASHES);
+    // Filtro de saída: textos sem caracteres de controle e com <, >, &, ' e " escapados no JSON.
+    if ($status !== 204) echo json_encode(['v' => 1, 'ok' => $status === 200] + cleanOutput($data),
+        JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE);
     exit;
+}
+
+// Caracteres que nunca entram nem saem: controle (menos tab e quebras), inversões
+// bidirecionais que disfarçam texto na tela, BOM e os sinais de marcação < e >.
+const ZY_FORBIDDEN = '/[\x{0000}-\x{0008}\x{000B}\x{000C}\x{000E}-\x{001F}\x{007F}-\x{009F}\x{202A}-\x{202E}\x{2066}-\x{2069}\x{FEFF}<>]/u';
+
+// Filtro de entrada: recusa (400) qualquer texto ou chave fora da regra, em qualquer nível.
+function filterInput(mixed $value, int $depth = 0): mixed
+{
+    check($depth <= 32);
+    if (is_string($value)) {
+        check(preg_match(ZY_FORBIDDEN, $value) === 0);
+    } elseif (is_array($value)) {
+        foreach ($value as $key => $item) {
+            check(!is_string($key) || (preg_match(ZY_FORBIDDEN, $key) === 0
+                && !in_array($key, ['__proto__', 'constructor', 'prototype'], true)));
+            filterInput($item, $depth + 1);
+        }
+    }
+    return $value;
+}
+
+// Filtro de saída: remove os caracteres proibidos dos textos (os dados do próprio
+// servidor já passam limpos; o que vem de terceiros, como o Asaas, é limpo aqui).
+function cleanOutput(mixed $value, int $depth = 0): mixed
+{
+    if ($depth > 32) return null;
+    if (is_string($value)) {
+        $clean = preg_replace(ZY_FORBIDDEN, '', $value);
+        return is_string($clean) ? $clean : '';
+    }
+    if (is_array($value)) {
+        foreach ($value as $key => $item) $value[$key] = cleanOutput($item, $depth + 1);
+    }
+    return $value;
 }
 
 function check(bool $condition, int $code = 400): void
@@ -64,5 +104,6 @@ function readEnvelope(): array
     check(is_string($raw) && strlen($raw) <= 60000, 413);
     $envelope = json_decode($raw, true, 8);
     check(is_array($envelope));
+    filterInput($envelope);
     return [$envelope,$now,$url,$group];
 }

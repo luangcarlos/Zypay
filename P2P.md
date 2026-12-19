@@ -8,7 +8,7 @@ Para votar, publique juntos `p2p/bootstrap.php`, `p2p/files.php`, `p2p/http.php`
 
 O cliente exige uma autorização assinada por conta para cada URL utilizada pelo Asaas. Confirme novamente endereços que tinham apenas uma marcação antiga e salve as credenciais como descrito em [Integrações](INTEGRACOES.md). A descoberta de um servidor na malha nunca autoriza o envio da chave.
 
-Para oferecer [a lista pública de denúncias](fraudes.html), hospede a distribuição web completa no mesmo diretório de instalação. A página participa da malha sem pedir credenciais. Não há arquivo de dados de denúncias no servidor. Veja [Pagamentos](PAGAMENTOS.md) para os critérios de publicação e de votação.
+Para oferecer [a lista pública de denúncias](fraudes.php), hospede a distribuição web completa no mesmo diretório de instalação. A página participa da malha sem pedir credenciais. Não há arquivo de dados de denúncias no servidor. Veja [Pagamentos](PAGAMENTOS.md) para os critérios de publicação e de votação.
 
 ## Operação
 

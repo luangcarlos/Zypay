@@ -7,7 +7,10 @@ Vale para o app web, o PWA e o Android (que usa a mesma página).
 
 | O quê | Onde |
 |---|---|
-| Folha de estilo (única) | `index.php`, dentro de `<style>`, em camadas comentadas |
+| Folha de estilo (única) | `assets/css/app.css`, em camadas comentadas (carregada pelo `index.php` com hash SRI; rode `node tools/sign-release.mjs` após editar) |
+| Imagens | `assets/img/` (nunca base64 dentro das páginas) |
+| Filtro de dados | `pwa/filter.js`: todo HTML que entra na tela e todo dado de rede passam por ele |
+| Páginas de erro | `erro.php` (lógica), `views/erro.php` (HTML), `assets/css/erro.css` |
 | Componentes, estados, ícones e textos padrão | `pwa/kit.js` |
 | Telas da conta (Início, Extrato, Conta, Configurações, Notificações) | `main.js` |
 | Telas de pagamento (Zypay, PIX, Mercado, ordens) | `payments/ui.js` |

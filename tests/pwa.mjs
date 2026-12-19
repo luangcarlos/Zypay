@@ -72,7 +72,7 @@ try {
   assert.ok(await t.run('document.documentElement.scrollWidth<=innerWidth'));
   const files=await t.run('caches.keys().then(async names=>(await (await caches.open(names[0])).keys()).map(r=>new URL(r.url).pathname))');
   assert.ok(files.includes('/index.php') && files.includes('/p2p/release.json'));
-  assert.equal(files.filter(x=>x.endsWith('.php') && x!=='/index.php').length,0);
+  assert.equal(files.filter(x=>x.endsWith('.php') && x!=='/index.php' && x!=='/fraudes.php').length,0);
   console.log('OK menu, APK publicado mais recente, Sobre, termos, privacidade, links, celular e cache só de arquivos estáticos');
   const normal=await chrome.tab(web.url,null);
   await until(()=>normal.run("!!navigator.serviceWorker.controller"),'Chrome fora do modo anônimo');

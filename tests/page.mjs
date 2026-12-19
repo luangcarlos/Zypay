@@ -46,7 +46,7 @@ try {
   const result=await tab.run('('+checkRelease.toString()+')()');
   assert.deepEqual(result,Array(6).fill(true));
   console.log('OK queda após verificação, interrupção parcial, nova conferência e bloqueio de arquivos adulterados');
-  for(const file of ['index.php','fraudes.html']) {
+  for(const file of ['index.php','fraudes.php']) {
     const blocked=await tab.run(`new Promise(resolve=>{
       const frame=document.createElement('iframe');
       frame.onload=()=>{
@@ -61,7 +61,7 @@ try {
   }
   assert.ok(chrome.errors.every(e=>e.includes('O Zypay não permite abertura em frames.')),chrome.errors.join('\n'));
   console.log('OK aplicação e painel público recusam carregamento em iframe antes de iniciar o nó');
-  const pub=await chrome.tab(web.url+'fraudes%2Ehtml',tab.browserContextId);
+  const pub=await chrome.tab(web.url+'fraudes%2Ephp',tab.browserContextId);
   await until(async()=>!!(await pub.state())?.id,'rede do painel público');
   assert.notEqual((await pub.state()).id,(await tab.state()).id);
   assert.equal(await pub.run("document.getElementById('cases').getAttribute('sandbox')"),'');

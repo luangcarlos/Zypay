@@ -9,16 +9,38 @@
     AddType application/octet-stream .bin
     AddType application/zip .zip
 </IfModule>
+# Páginas de erro personalizadas (erro.php). O caminho do ErrorDocument parte da raiz do
+# domínio ou subdomínio; em uma subpasta, ajuste para /subpasta/erro.php.
+ErrorDocument 400 /erro.php?c=400
+ErrorDocument 401 /erro.php?c=401
+ErrorDocument 403 /erro.php?c=403
+ErrorDocument 404 /erro.php?c=404
+ErrorDocument 405 /erro.php?c=405
+ErrorDocument 408 /erro.php?c=408
+ErrorDocument 413 /erro.php?c=413
+ErrorDocument 429 /erro.php?c=429
+ErrorDocument 500 /erro.php?c=500
+ErrorDocument 502 /erro.php?c=502
+ErrorDocument 503 /erro.php?c=503
+ErrorDocument 504 /erro.php?c=504
 <IfModule mod_rewrite.c>
     RewriteEngine On
-    RewriteRule "(^|/)\.(git|env|user\.ini)([./]|$)" - [F,L,NC]
+    # A própria página de erro nunca é reescrita (evita repetição se ela faltar).
+    RewriteRule ^erro\.php$ - [L]
+    RewriteRule "(^|/)\.(git|env|user\.ini)([./]|$)" erro.php?c=403 [L,NC]
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteRule ^downloads/Zypay\.zip$ https://github.com/luangcarlos/Zypay/raw/refs/heads/main/downloads/Zypay.zip [R=302,L]
+    # Modelos de página nunca são abertos direto.
+    RewriteRule ^views/ erro.php?c=404 [L]
+    # Endereço inexistente: página de erro personalizada (funciona também em subpasta).
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^ erro.php?c=404 [L]
 </IfModule>
 <IfModule mod_headers.c>
     Header always set X-Content-Type-Options "nosniff"
     Header always set Referrer-Policy "no-referrer"
-    <FilesMatch "(?i)^(index\.php|index\.html|fraudes\.html)$">
+    <FilesMatch "(?i)^(index\.php|index\.html|fraudes\.html|fraudes\.php)$">
         Header always set Content-Security-Policy "frame-ancestors 'none'"
         Header always set X-Frame-Options "DENY"
         Header always set Cross-Origin-Opener-Policy "same-origin"
