@@ -18,7 +18,7 @@ assert.equal(hash(await readFile(new URL('../p2p/release.json',import.meta.url))
 const dir=await mkdtemp(join(tmpdir(),'zy-appassets-'));
 const name='appassets.androidplatform.net',domain='app.zypay.com.br';
 const mime={html:'text/html',php:'text/html',js:'application/javascript',json:'application/json',
-  png:'image/png',webmanifest:'application/manifest+json'};
+  png:'image/png',webmanifest:'application/manifest+json',css:'text/css'};
 let chrome,web,tls;
 try {
   const key=join(dir,'key.pem'),cert=join(dir,'cert.pem');
@@ -61,6 +61,10 @@ try {
   await mobile.cmd('Emulation.setDeviceMetricsOverride',{width:360,height:720,deviceScaleFactor:2,mobile:true});
   await panel(mobile);
   assert.equal(await mobile.run('!!window.ZypayAndroid'),true);
+  // Folha de estilo (assets/css, com SRI), logotipos (assets/img) e filtro de dados (Trusted Types) ativos.
+  assert.equal(await mobile.run('getComputedStyle(document.body).backgroundColor'),'rgb(247, 246, 250)');
+  assert.equal(await mobile.run('[...document.querySelectorAll("header img.logo")].every(i=>i.complete && i.naturalWidth>0)'),true);
+  assert.equal(await mobile.run('!!window.trustedTypes?.defaultPolicy'),true);
   assert.equal(await mobile.run('!!navigator.serviceWorker.controller'),false);
   await until(async()=> (await mobile.state())?.status==='online','Android no PHP local');
   assert.equal(await mobile.run('document.querySelectorAll("#dock").length'),1);
