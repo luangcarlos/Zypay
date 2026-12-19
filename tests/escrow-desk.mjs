@@ -82,10 +82,13 @@ const result = await page.evaluate(async ({ escrowAt, escrowV2At, tokenAt, keys 
     create: async (cents, ref) => ({ ref, code: pix(cents) }),
     received: async ref => bankState.received.has(ref),
     refunded: async ref => !!bankState.refunded?.has(ref),
-    pay: async (code, cents, ref, commit) => { if (bankState.refuse) throw Error('instituição fora'); await commit(); bankState.paid.set(ref, 'E2E' + ref.slice(0, 8)); return ref; },
+    pay: async (code, cents, ref, commit) => { if (bankState.refuse) throw Error('instituição fora'); await commit(); bankState.paid.set(ref, e2e(ref)); return ref; },
     approve: async ref => { bankState.approves = (bankState.approves || 0) + 1; if (!bankState.stubborn) bankState.woovi?.delete(ref); },
     paid: async (ref, cents, code, info) => { if (bankState.awaiting?.has(ref)) { if (info) info.awaiting = 'asaas'; return; }
       if (bankState.woovi?.has(ref)) { if (info) info.awaiting = 'woovi'; return; } return bankState.paid.get(ref); } });
+  // Identificador fim a fim no formato do Banco Central (E + ISPB + AAAAMMDDHHMM UTC + 11).
+  function e2e(ref) { const d = new Date(); const p = n => String(n).padStart(2, '0');
+    return 'E19540550' + d.getUTCFullYear() + p(d.getUTCMonth() + 1) + p(d.getUTCDate()) + p(d.getUTCHours()) + p(d.getUTCMinutes()) + ref.replace(/[^a-z0-9]/gi, '').slice(0, 11).padEnd(11, '0'); }
   const hex = h => Uint8Array.from(h.slice(2).match(/../g).map(x => parseInt(x, 16)));
   let skew = 0;
   const engines = keys.map((k, i) => ({ account: { id: 'acct' + i, address: k.address, protected: false }, me: String(i + 1).repeat(64),
@@ -297,8 +300,12 @@ const result = await page.evaluate(async ({ escrowAt, escrowV2At, tokenAt, keys 
   const w14 = z.state.esWatch.find(w => w.id === t14.id);
   log.push(['v2.watchArmed', t14.watchers?.[0] === z.me, !!w14, m.escrow.trade(t14.id).watchers?.[0] === z.me]);
   log.push(['v2.receipt', (await read(t14)).state === S.Paid, D.receiptValid(t14.receipt), w14?.receipt === t14.receipt]);
+  // C1: o comprovante não libera sozinho; o cliente confere e toca em "PIX recebido".
   await go(c, t14);
-  log.push(['v2.autoRelease', (await read(t14)).state === S.Released]);
+  log.push(['v2.noAutoRelease', (await read(t14)).state === S.Paid]);
+  log.push(['v2.fakeReceiptRejected', !D.receiptValid('AAAAAAAA'), !D.receiptValid('E1954055020200101000000000000000', Date.now())]);
+  await c.escrow.act(t14, E.Action.Release);
+  log.push(['v2.manualRelease', (await read(t14)).state === S.Released]);
   // Mediador marca pago sem comprovante e o cliente está fora do ar: o vigia contesta.
   m.mesh.request = async (node, ref, action, body) => action === 'esPaid' ? true : mReq(node, ref, action, body);
   const t15 = await c.escrow.start('payPix', buy, 500, pix(500));
@@ -315,7 +322,9 @@ const result = await page.evaluate(async ({ escrowAt, escrowV2At, tokenAt, keys 
   m.mesh.request = mReq;
   skew = 301000; await go(m, t15); skew = 0;
   await go(c, t15);
-  log.push(['v2.releaseAfterDispute', D.receiptValid(t15.receipt), (await read(t15)).state === S.Released]);
+  log.push(['v2.receiptAfterDispute', D.receiptValid(t15.receipt, t15.created), (await read(t15)).state === S.Disputed]);
+  await c.escrow.act(t15, E.Action.Release);
+  log.push(['v2.releaseAfterDispute', (await read(t15)).state === S.Released]);
   // Cliente no ar sem comprovante: contesta sozinho perto do prazo.
   m.mesh.request = async (node, ref, action, body) => action === 'esPaid' ? true : mReq(node, ref, action, body);
   const t16 = await c.escrow.start('payPix', buy, 500, pix(500));
