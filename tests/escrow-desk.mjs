@@ -60,6 +60,11 @@ const result = await page.evaluate(async ({ escrowAt, escrowV2At, tokenAt, keys 
     o.endAt = Date.now() - 900001;
     await Engine.prototype.advance.call(fake, o);
     log.push(['legacy.closeAfterPix', waited, !!o.done, o.closedLocally === true]);
+    const E2 = await import('/payments/engine.js');
+    const stuck = { id: 'y', maker: true, kind: 'payPix', readyPix: true, payout: 'p1', created: Date.now() - 700000, agreement: { data: {} } };
+    const fresh = { ...stuck, created: Date.now() };
+    await Engine.prototype.closePaidOrder.call(fake, stuck);
+    log.push(['legacy.manualClose', E2.manualClose(fresh) === false, !!stuck.done, stuck.closedManually === true, E2.manualClose(stuck) === false]);
   } catch (err) { log.push(['legacy.closeAfterPix', false, err.message]); }
   Object.assign(T.net, { rpc: 'http://127.0.0.1:18546', escrow: escrowAt.toLowerCase(), token: tokenAt.toLowerCase() });
   const chain = { chain: T.CHAIN, escrow: T.net.escrow, token: T.net.token,
