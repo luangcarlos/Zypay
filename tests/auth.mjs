@@ -172,7 +172,7 @@ try {
 
   for (const action of [
     'navigate|Extrato', 'navigate|Transferências', 'selectMethod|Zypay',
-    'transferOptions', 'codePage', 'selectTab|Receber', 'receivePage|PIX',
+    'codePage', 'selectTab|Receber', 'receivePage|PIX',
     'navigate|Mercado'
   ]) await click(second, `[data-action="${action}"]`);
   await waitFor(second, '#marketLocked');

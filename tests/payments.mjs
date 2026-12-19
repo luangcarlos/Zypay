@@ -30,15 +30,6 @@ function fixture(code) {
   // E simulam a outra ponta na versão anterior, com o envio de teste (probe:1).
   window.ZYPAY_FORCE_PROBE=true;
   const original=fetch;
-  window.NDEFReader=class {
-    async write(value,{signal,overwrite}) {
-      if (signal.aborted || overwrite) throw Error('etiqueta protegida');
-      mock.tag=value;
-    }
-    async scan({signal}) {
-      if (!signal.aborted) this.onreading({message:{records:[{recordType:'text',data:new TextEncoder().encode(mock.tag)}]}});
-    }
-  };
   window.mock={chain:{},txs:[],balance:'0x3b9aca00',woovi:[],fail:false};
   window.fetch=async(url,options={})=>{
     const dest=new URL(url,location.href);
@@ -337,7 +328,6 @@ async function directScenario() {
   await act(b,'navigate|Início');
   await act(a,'navigate|Transferências');
   await act(a,'selectMethod|Zypay');
-  await act(a,'transferOptions');
   await act(a,'contactPage');
   await waitFor(a,'#contactId');
   await submit(a,{contactId:'f'.repeat(63),contactValue:'1,00'},'[data-submit=contactTransfer]');
@@ -365,7 +355,6 @@ async function directScenario() {
   // Contato salvo com o nome, selecionável na próxima transferência.
   await act(a,'navigate|Transferências');
   await act(a,'selectMethod|Zypay');
-  await act(a,'transferOptions');
   await act(a,'contactPage');
   await waitFor(a,'#contactList');
   // Os contatos só aparecem depois da busca.
@@ -414,8 +403,6 @@ async function scenario() {
   await submit(b,{receiveValue:'10,00'},'[data-submit=submitReceiveAmount]');
   await waitFor(b,'#receiveCode');
   const code=await b.run('receiveCode.value');
-  await act(b,'writeNfc');
-  assert.equal(await b.run('mock.tag'),code);
   assert.match(code,/^ZYPAY2\..*\.2000000\.\d+\.1000\.5000000$/);
   const image=await b.run(`(async()=>{
     const img=document.querySelector('img[alt="QR Code"]');await img.decode();
@@ -427,7 +414,6 @@ async function scenario() {
   assert.equal(image,code);
   await act(b,'selectTab|Pagar');
   await act(b,'selectMethod|Zypay');
-  await act(b,'transferOptions');
   await act(b,'codePage');
   await submit(b,{transferCode:code},'[data-submit=reviewPayment]');
   await refused(b,'/deste nó/','bloqueio de cobrança própria');
@@ -436,7 +422,6 @@ async function scenario() {
   await click(b,'[data-action^=showOrder]');
   await act(a,'navigate|Transferências');
   await act(a,'selectMethod|Zypay');
-  await act(a,'transferOptions');
   await act(a,'codePage');
   await submit(a,{transferCode:'ZYPAY-DEMO-7K29M4'},'[data-submit=reviewPayment]');
   assert.equal(await a.run('!!document.querySelector("#payPassword")'),false);
@@ -455,13 +440,6 @@ async function scenario() {
   await refused(a,'/ACK interrompido/','perda de resposta');
   await act(a,'selectTab|Pagar');
   await act(a,'selectMethod|Zypay');
-  await act(a,'nfcPage');
-  await a.run(`mock.tag=${JSON.stringify(code)}`);
-  await act(a,'enableNfc');
-  await waitFor(a,'#payPassword,[data-action=autoTransfer]');
-  await act(a,'selectTab|Pagar');
-  await act(a,'selectMethod|Zypay');
-  await act(a,'transferOptions');
   await act(a,'codePage');
   await submit(a,{transferCode:code},'[data-submit=reviewPayment]');
   await waitFor(a,'#payPassword,[data-action=autoTransfer]');
@@ -563,7 +541,6 @@ async function scenario() {
   console.log('OK QR, rejeição de código falso, envio CIP-64, recuperação sem duplicar e duas assinaturas');
   await act(a,'selectTab|Pagar');
   await act(a,'selectMethod|Zypay');
-  await act(a,'transferOptions');
   await act(a,'codePage');
   await submit(a,{transferCode:code},'[data-submit=reviewPayment]');
   await refused(a,'/já foi paga/','rejeição de cobrança paga');
@@ -778,7 +755,6 @@ async function scenario() {
     await waitFor(a,'#receiveCode');
     await act(b,'navigate|Transferências');
     await act(b,'selectMethod|Zypay');
-    await act(b,'transferOptions');
     await act(b,'codePage');
     await submit(b,{transferCode:await a.run('receiveCode.value')},'[data-submit=reviewPayment]');
   }
@@ -844,7 +820,7 @@ async function scenario() {
   await click(b,'[data-action^=showOrder]');
   assert.match(await b.run('orderReputation.innerText'),/bloqueado localmente/);
   assert.deepEqual(chrome.errors,[]);
-  console.log('OK etiqueta NDEF simulada, uma denúncia sem bloqueio imediato, extrato e persistência após recarga');
+  console.log('OK uma denúncia sem bloqueio imediato, extrato e persistência após recarga');
 }
 try {
   await scenario();
